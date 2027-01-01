@@ -247,6 +247,13 @@ const result = await evaluate(`(async () => {
     document.querySelector("#batchFloatingRepeat").contains(
       document.querySelector("#batchRepeatMode"),
     );
+  const pendingVisibleInGrid =
+    [...document.querySelectorAll(".batch-slot-cell.is-pending")].some(
+      (cell) => cell.textContent.includes("批量日间安排"),
+    ) &&
+    document.querySelector("#batchPendingList").textContent.includes(
+      "批量日间安排",
+    );
   document.querySelector("#batchCommitButton").click();
   await wait();
   const batchStored = JSON.parse(
@@ -317,6 +324,7 @@ const result = await evaluate(`(async () => {
     batchReturned,
     batchStaged,
     floatingRepeatPanel,
+    pendingVisibleInGrid,
     batchStored,
     weeklyPrefill,
     weeklyStored,
@@ -379,6 +387,7 @@ if (
   !result.batchStored ||
   !result.batchStaged ||
   !result.floatingRepeatPanel ||
+  !result.pendingVisibleInGrid ||
   !result.selectionVisible ||
   !result.adjustmentButtonsRemoved ||
   result.rangeRowCount !== 16 ||

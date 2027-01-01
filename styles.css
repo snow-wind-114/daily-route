@@ -4156,6 +4156,14 @@ body.focus-running {
   color: var(--muted);
 }
 
+.batch-slot-cell.is-pending {
+  background: color-mix(in srgb, var(--accent) 20%, #fff);
+  color: var(--accent);
+  font-weight: 700;
+  outline: 1px dashed var(--accent);
+  outline-offset: -2px;
+}
+
 .batch-slot-cell.is-anchor {
   background: var(--accent);
   box-shadow: inset 0 0 0 3px #fff;
@@ -4201,9 +4209,18 @@ body.focus-running {
 }
 
 .batch-pending-summary,
+.batch-pending-list,
 .batch-floating-repeat {
   display: grid;
   gap: 7px;
+}
+
+.batch-pending-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
 }
 
 .batch-floating-repeat .field {

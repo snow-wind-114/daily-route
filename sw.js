@@ -1,4 +1,4 @@
-const CACHE_NAME = "daily-route-v20";
+const CACHE_NAME = "daily-route-v21";
 const APP_SHELL = [
   "./",
   "./index.html",

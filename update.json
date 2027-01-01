@@ -1,13 +1,13 @@
 {
-  "versionCode": 18,
-  "versionName": "0.7.4",
+  "versionCode": 19,
+  "versionName": "0.7.5",
   "apkUrl": "https://github.com/snow-wind-114/daily-route/releases/latest/download/daily-route.apk",
-  "releaseUrl": "https://github.com/snow-wind-114/daily-route/releases/tag/v0.7.4",
+  "releaseUrl": "https://github.com/snow-wind-114/daily-route/releases/tag/v0.7.5",
   "notes": [
-    "批量安排改为暂存后统一设置重复并最终加入",
-    "批量悬浮面板支持移动且自动返回下一时间格",
-    "项目二级页面只显示当前项目相关内容",
-    "统一图标、导航、卡片和批量时间格状态",
+    "暂存活动立即显示在批量时间格中",
+    "悬浮面板显示暂存列表并支持移除",
+    "暂存活动参与后续选择冲突检查",
+    "填写完成后自动返回原时间格继续安排",
     "保持 v9 存储和备份格式不变"
   ]
 }

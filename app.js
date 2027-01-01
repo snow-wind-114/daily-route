@@ -194,8 +194,8 @@ import {
   migrationTargetYear as getMigrationTargetYear,
 } from "./year-migration.js";
 
-const APP_VERSION = "0.7.4";
-const APP_VERSION_CODE = 18;
+const APP_VERSION = "0.7.5";
+const APP_VERSION_CODE = 19;
 const SLOT_HEIGHT = 44;
 const PIXELS_PER_MINUTE = SLOT_HEIGHT / 30;
 const nativeApp = isNativeApp();
@@ -385,6 +385,7 @@ const elements = {
   batchSelectionSummary: document.querySelector("#batchSelectionSummary"),
   batchPanelDragHandle: document.querySelector("#batchPanelDragHandle"),
   batchPendingSummary: document.querySelector("#batchPendingSummary"),
+  batchPendingList: document.querySelector("#batchPendingList"),
   batchFloatingRepeat: document.querySelector("#batchFloatingRepeat"),
   batchSelectionResetButton: document.querySelector("#batchSelectionResetButton"),
   batchSelectionConfirmButton: document.querySelector("#batchSelectionConfirmButton"),
@@ -7386,9 +7387,29 @@ function batchDates() {
     : [state.batchDate];
 }
 
+function batchPendingAt(dayIndex, slot) {
+  const date = batchDates()[dayIndex];
+  for (const [index, item] of state.batchPending.entries()) {
+    const candidate = item.candidate;
+    const context = item.context;
+    const dateMatches = context.weeklyDays.length > 0
+      ? startOfWeek(date) === startOfWeek(context.selectedDate) &&
+        context.weeklyDays.includes(mondayBasedWeekday(date))
+      : date === context.selectedDate;
+    if (
+      dateMatches &&
+      timeToMinutes(candidate.startTime) <= slot * 30 &&
+      timeToMinutes(candidate.endTime) > slot * 30
+    ) {
+      return { item, index };
+    }
+  }
+  return null;
+}
+
 function batchCellOccupied(dayIndex, slot) {
   const date = batchDates()[dayIndex];
-  return occurrencesOnDate(scopedEvents(), date).some(
+  return Boolean(batchPendingAt(dayIndex, slot)) || occurrencesOnDate(scopedEvents(), date).some(
     (item) =>
       timeToMinutes(item.series.startTime) <= slot * 30 &&
       timeToMinutes(item.series.endTime) > slot * 30,
@@ -7473,6 +7494,26 @@ function renderBatchSchedule() {
     state.batchPending.length > 0
       ? `已暂存 ${state.batchPending.length} 项，尚未加入正式活动`
       : "请确认当前矩形";
+  const pendingList = document.createDocumentFragment();
+  for (const [index, item] of state.batchPending.entries()) {
+    const row = document.createElement("div");
+    row.className = "batch-pending-row";
+    const label = document.createElement("span");
+    label.textContent =
+      `${item.candidate.title} · ${formatShortDate(item.context.selectedDate)} ` +
+      `${item.candidate.startTime}–${item.candidate.endTime}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "text-button danger-text";
+    remove.textContent = "移除";
+    remove.addEventListener("click", () => {
+      state.batchPending.splice(index, 1);
+      renderBatchSchedule();
+    });
+    row.append(label, remove);
+    pendingList.append(row);
+  }
+  elements.batchPendingList.replaceChildren(pendingList);
   elements.batchSelectionResetButton.hidden = !state.batchSelection;
   elements.batchSelectionConfirmButton.hidden = !state.batchSelection;
   elements.batchCommitButton.hidden = state.batchPending.length === 0;
@@ -7520,8 +7561,15 @@ function renderBatchSchedule() {
       cell.className = "batch-slot-cell";
       cell.dataset.day = String(dayIndex);
       cell.dataset.slot = String(slot);
-      const occupied = batchCellOccupied(dayIndex, slot);
+      const pendingEntry = batchPendingAt(dayIndex, slot);
+      const realExisting = occurrencesOnDate(scopedEvents(), date).find(
+        (item) =>
+          timeToMinutes(item.series.startTime) <= slot * 30 &&
+          timeToMinutes(item.series.endTime) > slot * 30,
+      );
+      const occupied = Boolean(pendingEntry || realExisting);
       cell.classList.toggle("is-occupied", occupied);
+      cell.classList.toggle("is-pending", Boolean(pendingEntry));
       cell.classList.toggle(
         "is-anchor",
         state.batchAnchor?.day === dayIndex && state.batchAnchor?.slot === slot,
@@ -7542,25 +7590,20 @@ function renderBatchSchedule() {
               slot === selection.endSlot - 1),
         ),
       );
-      if (occupied) {
-        const existing = occurrencesOnDate(scopedEvents(), date).find(
-          (item) =>
-            timeToMinutes(item.series.startTime) <= slot * 30 &&
-            timeToMinutes(item.series.endTime) > slot * 30,
-        );
-        cell.textContent = existing?.series.title ?? "";
-        cell.title = `${cell.textContent} ${existing?.series.startTime ?? ""}–${existing?.series.endTime ?? ""}`;
+      if (pendingEntry) {
+        cell.textContent = pendingEntry.item.candidate.title;
+        cell.title = `暂存：${cell.textContent} ${pendingEntry.item.candidate.startTime}–${pendingEntry.item.candidate.endTime}`;
+      } else if (realExisting) {
+        cell.textContent = realExisting.series.title;
+        cell.title = `${cell.textContent} ${realExisting.series.startTime}–${realExisting.series.endTime}`;
       }
       cell.addEventListener("click", () => {
         if (occupied) {
-          if (!state.batchSelection) {
+          if (pendingEntry) {
+            showToast("这是尚未加入的暂存活动，可在悬浮面板中移除");
+          } else if (!state.batchSelection) {
             elements.batchScheduleDialog.close();
-            const existing = occurrencesOnDate(scopedEvents(), date).find(
-              (item) =>
-                timeToMinutes(item.series.startTime) <= slot * 30 &&
-                timeToMinutes(item.series.endTime) > slot * 30,
-            );
-            openEditDialog(existing.originalSeries, existing.originalDate, {
+            openEditDialog(realExisting.originalSeries, realExisting.originalDate, {
               preferFuture: false,
             });
           } else {

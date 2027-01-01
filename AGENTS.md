@@ -4,8 +4,8 @@
 
 ## 版本与发布地址
 
-- 当前版本：`v0.7.4`
-- Android：`versionCode=18`、`versionName=0.7.4`
+- 当前版本：`v0.7.5`
+- Android：`versionCode=19`、`versionName=0.7.5`
 - 版本日期：`2026-11-26`
 - 网页：<https://snow-wind-114.github.io/daily-route/>
 - 固定 APK：
@@ -30,6 +30,7 @@
 
 | 版本 | 日期 | 内容 |
 |---|---|---|
+| `v0.7.5` | 2026-11-26 | 暂存活动实时显示在批量时间格并支持从悬浮面板移除 |
 | `v0.7.4` | 2026-11-26 | 批量安排暂存与悬浮面板、最终统一重复确认、项目二级信息去重 |
 | `v0.7.3` | 2026-11-26 | 连续批量选格、显示时间范围、项目二级信息去重和图标排版整理 |
 | `v0.7.2` | 2026-11-26 | 项目二级工作区、阶段内里程碑、每周重复与 30 分钟批量排期 |
@@ -52,15 +53,15 @@
 ### 最近验证
 
 - `node --test`：102 项通过，覆盖项目二级导航、阶段内里程碑、周重复、批量时格与 v9。
-- `node --check`、脚本语法与统一版本检查：通过，版本为 `v0.7.4 (18)`。
+- `node --check`、脚本语法与统一版本检查：通过，版本为 `v0.7.5 (19)`。
 - Android `testDebugUnitTest`：通过，包含专注锁机包名策略测试。
-- Android Debug/Release 构建：通过，`versionCode=18`、`versionName=0.7.4`。
+- Android Debug/Release 构建：通过，`versionCode=19`、`versionName=0.7.5`。
 - Release APK：v2 签名通过，证书 SHA-256 仍为 `81af0bc6dad4481ca886befff7e4dd5d87e5fde9e3ec6c7a4fe24a686f91b1ab`。
-- Release APK SHA-256：`A4969DF958B5575888487680202C5124E5C13FA2342176A7154D21169AC84FDF`。
+- Release APK SHA-256：`44B5DCC305BA962CF057ED3F0B1F26247B05EC7D00640D4F653273FDDB90E383`。
 - Release 权限：INTERNET、VIBRATE、RECEIVE_BOOT_COMPLETED、WAKE_LOCK、POST_NOTIFICATIONS、SCHEDULE_EXACT_ALARM；另有 AndroidX 生成的包内动态接收器权限。
 - 无头 Edge 390×844 与 320px：连续矩形、暂存后统一提交、悬浮重复面板、9:00–17:00 显示范围、项目二级导航和图标布局通过，无横向溢出或页面异常。
 - 离线 XLSX：ZIP/OOXML 可解包，四张工作表、中文与换行内容有效。
-- Android 模拟器：v0.7.3 覆盖安装 v0.7.4 成功，最终 APK 可正常启动，未发现未捕获脚本异常。
+- Android 模拟器：v0.7.4 覆盖安装 v0.7.5 成功，最终 APK 可正常启动，未发现未捕获脚本异常。
 
 ## 产品边界
 
@@ -567,8 +568,8 @@ newStart < existingEnd && newEnd > existingStart
 ## Android 工程与构建
 
 - 包名：`com.snowwind114.dailyroute`
-- `versionCode`：18
-- `versionName`：0.7.4
+- `versionCode`：19
+- `versionName`：0.7.5
 - JDK：`E:\Android\Android Studio\jbr`
 - SDK：`C:\Users\Administrator\AppData\Local\Android\Sdk`
 - Gradle：8.14.3
