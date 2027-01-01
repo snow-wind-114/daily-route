@@ -12,17 +12,22 @@ import {
   normalizeReviewEntries,
   normalizeReviewReminder,
 } from "./review.js";
+import { emptyProjectState, normalizeProjectState } from "./projects.js";
 
 export const WEB_STORAGE_KEY = "daily-route.storage.v1";
 export const OLDER_NATIVE_STORAGE_KEY = "daily-route.storage.v2";
-export const PREVIOUS_OLDER_NATIVE_STORAGE_KEY =
-  "daily-route.storage.v3";
+export const PREVIOUS_OLDER_NATIVE_STORAGE_KEY = "daily-route.storage.v3";
 export const PREVIOUS_PREVIOUS_NATIVE_STORAGE_KEY =
   "daily-route.storage.v4";
 export const PREVIOUS_NATIVE_STORAGE_KEY = "daily-route.storage.v5";
-export const LEGACY_NATIVE_STORAGE_KEY = OLDER_NATIVE_STORAGE_KEY;
-export const NATIVE_STORAGE_KEY = "daily-route.storage.v6";
-export const NATIVE_STORAGE_VERSION = 6;
+export const CURRENT_PREVIOUS_NATIVE_STORAGE_KEY =
+  "daily-route.storage.v6";
+export const V7_NATIVE_STORAGE_KEY = "daily-route.storage.v7";
+export const V8_NATIVE_STORAGE_KEY = "daily-route.storage.v8";
+export const LEGACY_NATIVE_STORAGE_KEY = "daily-route.storage.v2";
+export const NATIVE_STORAGE_KEY = "daily-route.storage.v9";
+export const NATIVE_STORAGE_VERSION = 9;
+export const CURRENT_PREVIOUS_NATIVE_STORAGE_VERSION = 6;
 export const PREVIOUS_NATIVE_STORAGE_VERSION = 5;
 export const PREVIOUS_PREVIOUS_NATIVE_STORAGE_VERSION = 4;
 export const PREVIOUS_OLDER_NATIVE_STORAGE_VERSION = 3;
@@ -44,6 +49,7 @@ function parseWebPayload(payload) {
       reviewEntries: [],
       reviewReminder: normalizeReviewReminder(),
       ...emptyFocusState(),
+      ...emptyProjectState(),
     };
   }
   if (!payload || typeof payload !== "object") {
@@ -54,6 +60,7 @@ function parseWebPayload(payload) {
       reviewEntries: [],
       reviewReminder: normalizeReviewReminder(),
       ...emptyFocusState(),
+      ...emptyProjectState(),
     };
   }
   const rawEvents = Array.isArray(payload.events) ? payload.events : [];
@@ -61,7 +68,13 @@ function parseWebPayload(payload) {
   const migrateFromV5 =
     !Number.isInteger(payloadVersion) || payloadVersion < 6;
   const events = normalizeActivities(rawEvents).map((activity) =>
-    migrateFromV5 ? { ...activity, categoryId: null } : activity,
+    payloadVersion < 7
+      ? {
+          ...activity,
+          categoryId: migrateFromV5 ? null : activity.categoryId,
+          projectId: null,
+        }
+      : activity,
   );
   return {
     events,
@@ -76,6 +89,9 @@ function parseWebPayload(payload) {
     ...(migrateFromV5
       ? emptyFocusState()
       : normalizeFocusState(payload)),
+    ...(payloadVersion >= 7
+      ? normalizeProjectState(payload)
+      : emptyProjectState()),
   };
 }
 
@@ -89,6 +105,7 @@ export function readWebState(storage = localStorage) {
       reviewEntries: [],
       reviewReminder: normalizeReviewReminder(),
       ...emptyFocusState(),
+      ...emptyProjectState(),
     };
   }
   return parseWebPayload(JSON.parse(stored));
@@ -111,6 +128,7 @@ export function writeWebState(state, storage = localStorage) {
       reviewEntries: normalizeReviewEntries(state.reviewEntries),
       reviewReminder: normalizeReviewReminder(state.reviewReminder),
       ...normalizeFocusState(state),
+      ...normalizeProjectState(state),
     }),
   );
 }
@@ -124,6 +142,7 @@ export function writeWebEvents(events, storage = localStorage) {
       reviewEntries: [],
       reviewReminder: normalizeReviewReminder(),
       ...emptyFocusState(),
+      ...emptyProjectState(),
     },
     storage,
   );
@@ -132,13 +151,9 @@ export function writeWebEvents(events, storage = localStorage) {
 export function normalizeNativeState(payload) {
   if (
     !payload ||
-    ![
-      NATIVE_STORAGE_VERSION,
-      PREVIOUS_NATIVE_STORAGE_VERSION,
-      PREVIOUS_PREVIOUS_NATIVE_STORAGE_VERSION,
-      PREVIOUS_OLDER_NATIVE_STORAGE_VERSION,
-      LEGACY_NATIVE_STORAGE_VERSION,
-    ].includes(payload.version) ||
+    !Number.isInteger(payload.version) ||
+    payload.version < LEGACY_NATIVE_STORAGE_VERSION ||
+    payload.version > NATIVE_STORAGE_VERSION ||
     !Array.isArray(payload.events)
   ) {
     return null;
@@ -150,7 +165,13 @@ export function normalizeNativeState(payload) {
   }
   const migrateFromV5 = Number(payload.version) < 6;
   const events = normalizeActivities(payload.events).map((activity) =>
-    migrateFromV5 ? { ...activity, categoryId: null } : activity,
+    Number(payload.version) < 7
+      ? {
+          ...activity,
+          categoryId: migrateFromV5 ? null : activity.categoryId,
+          projectId: null,
+        }
+      : activity,
   );
 
   return {
@@ -169,6 +190,9 @@ export function normalizeNativeState(payload) {
     ...(migrateFromV5
       ? emptyFocusState()
       : normalizeFocusState(payload)),
+    ...(Number(payload.version) >= 7
+      ? normalizeProjectState(payload)
+      : emptyProjectState()),
   };
 }
 
@@ -185,6 +209,11 @@ export function makeNativeStatePayload({
   focusQuotes,
   focusWallpapers,
   focusPassword,
+  projects,
+  projectUpdates,
+  projectPhases,
+  projectMilestones,
+  projectFocusRuns,
 }) {
   return {
     version: NATIVE_STORAGE_VERSION,
@@ -201,6 +230,13 @@ export function makeNativeStatePayload({
       focusQuotes,
       focusWallpapers,
       focusPassword,
+    }),
+    ...normalizeProjectState({
+      projects,
+      projectUpdates,
+      projectPhases,
+      projectMilestones,
+      projectFocusRuns,
     }),
   };
 }
@@ -223,6 +259,9 @@ export function readNativeState(storage = localStorage) {
   }
 
   for (const key of [
+    V8_NATIVE_STORAGE_KEY,
+    V7_NATIVE_STORAGE_KEY,
+    CURRENT_PREVIOUS_NATIVE_STORAGE_KEY,
     PREVIOUS_NATIVE_STORAGE_KEY,
     PREVIOUS_PREVIOUS_NATIVE_STORAGE_KEY,
     PREVIOUS_OLDER_NATIVE_STORAGE_KEY,

@@ -238,7 +238,7 @@ test("backup v6 includes global categories and mixed kinds without account secre
   });
   const text = JSON.stringify(backup);
   const parsed = parseBackup(text);
-  assert.equal(parsed.version, 6);
+  assert.equal(parsed.version, 9);
   assert.equal(parsed.events.length, 2);
   assert.equal(parsed.categories[0].name, "课程");
   assert.equal(text.includes("passwordHash"), false);

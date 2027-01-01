@@ -16,7 +16,6 @@ import {
   todayISO,
 } from "./date-utils.js";
 import {
-  applyOccurrenceOverride,
   findConflictWithinRange,
   findScheduleConflict,
   getOccurrenceOverride,
@@ -26,11 +25,12 @@ import {
   occurrencesBetween,
   occurrencesOnDate,
   pauseSeries,
+  previewScheduleEdit,
+  restoreSkippedOccurrence,
   remainingRepeatCount,
   resumeSeries,
   seriesFromInput,
-  splitSeriesForEdit,
-  unmatchedOverridesForSeriesEdit,
+  skipOccurrence,
   validateActivityInput,
 } from "./schedule.js";
 import {
@@ -135,6 +135,7 @@ import {
 } from "./focus-assets.js";
 import {
   shareNativeBackup,
+  shareNativeBinaryFile,
   shareNativeTextFile,
 } from "./native-files.js";
 import {
@@ -151,6 +152,7 @@ import {
   REVIEW_TEXT_MAX,
   buildReviewActivitySnapshot,
   buildReviewMarkdown,
+  buildReviewWorkbook,
   createReviewEntry,
   normalizeReviewEntries,
   normalizeReviewReminder,
@@ -158,6 +160,24 @@ import {
   reviewEntriesInRange,
   reviewRangeFor,
 } from "./review.js";
+import {
+  buildProjectAutoSummary,
+  createProject,
+  createProjectMilestone,
+  createProjectPhase,
+  createProjectUpdate,
+  currentProjectPhaseId,
+  distributeFocusSeconds,
+  emptyProjectState,
+  isMilestoneOverdue,
+  isPhaseOverdue,
+  normalizeProjectState,
+  projectFocusTotal,
+  projectSummaryText,
+  settleProjectFocusRun,
+  validateProjectPhaseSchedule,
+} from "./projects.js";
+import { createXlsx } from "./xlsx.js";
 import { TUTORIAL_TOPICS } from "./tutorial.js";
 import { checkForUpdate } from "./update-check.js";
 import {
@@ -174,8 +194,8 @@ import {
   migrationTargetYear as getMigrationTargetYear,
 } from "./year-migration.js";
 
-const APP_VERSION = "0.6.3";
-const APP_VERSION_CODE = 13;
+const APP_VERSION = "0.7.4";
+const APP_VERSION_CODE = 18;
 const SLOT_HEIGHT = 44;
 const PIXELS_PER_MINUTE = SLOT_HEIGHT / 30;
 const nativeApp = isNativeApp();
@@ -186,6 +206,9 @@ if (nativeApp) {
 
 const elements = {
   appShell: document.querySelector("#appShell"),
+  projectFilterBanner: document.querySelector("#projectFilterBanner"),
+  projectFilterName: document.querySelector("#projectFilterName"),
+  clearProjectFilterButton: document.querySelector("#clearProjectFilterButton"),
   authScreen: document.querySelector("#authScreen"),
   authForm: document.querySelector("#authForm"),
   authKicker: document.querySelector("#authKicker"),
@@ -235,7 +258,71 @@ const elements = {
   goCurrentMonthButton: document.querySelector("#goCurrentMonthButton"),
   monthGrid: document.querySelector("#monthGrid"),
   activitySearch: document.querySelector("#activitySearch"),
+  activityToolbar: document.querySelector(".activity-toolbar"),
+  activitySections: document.querySelector("#activitySections"),
   activityCategoryFilter: document.querySelector("#activityCategoryFilter"),
+  projectView: document.querySelector("#projectView"),
+  projectNavButton: document.querySelector("#projectNavButton"),
+  projectSubnav: document.querySelector("#projectSubnav"),
+  bottomNav: document.querySelector(".bottom-nav:not(.project-subnav)"),
+  projectWorkspace: document.querySelector("#projectWorkspace"),
+  addProjectButton: document.querySelector("#addProjectButton"),
+  projectList: document.querySelector("#projectList"),
+  projectDetail: document.querySelector("#projectDetail"),
+  projectDialog: document.querySelector("#projectDialog"),
+  projectForm: document.querySelector("#projectForm"),
+  projectDialogTitle: document.querySelector("#projectDialogTitle"),
+  projectTitle: document.querySelector("#projectTitle"),
+  projectDescription: document.querySelector("#projectDescription"),
+  projectStartedOn: document.querySelector("#projectStartedOn"),
+  projectStatus: document.querySelector("#projectStatus"),
+  closeProjectDialog: document.querySelector("#closeProjectDialog"),
+  cancelProjectButton: document.querySelector("#cancelProjectButton"),
+  projectUpdateDialog: document.querySelector("#projectUpdateDialog"),
+  projectUpdateForm: document.querySelector("#projectUpdateForm"),
+  projectUpdateDialogTitle: document.querySelector(
+    "#projectUpdateDialogTitle",
+  ),
+  projectUpdateDate: document.querySelector("#projectUpdateDate"),
+  projectUpdateTitle: document.querySelector("#projectUpdateTitle"),
+  projectUpdateContent: document.querySelector("#projectUpdateContent"),
+  projectUpdateReflection: document.querySelector("#projectUpdateReflection"),
+  projectUpdateNextSteps: document.querySelector("#projectUpdateNextSteps"),
+  closeProjectUpdateDialog: document.querySelector(
+    "#closeProjectUpdateDialog",
+  ),
+  cancelProjectUpdateButton: document.querySelector(
+    "#cancelProjectUpdateButton",
+  ),
+  projectMemberDialog: document.querySelector("#projectMemberDialog"),
+  projectMemberOptions: document.querySelector("#projectMemberOptions"),
+  cancelProjectMemberButton: document.querySelector(
+    "#cancelProjectMemberButton",
+  ),
+  confirmProjectMemberButton: document.querySelector(
+    "#confirmProjectMemberButton",
+  ),
+  projectPhaseDialog: document.querySelector("#projectPhaseDialog"),
+  projectPhaseForm: document.querySelector("#projectPhaseForm"),
+  projectPhaseDialogTitle: document.querySelector("#projectPhaseDialogTitle"),
+  projectPhaseTitle: document.querySelector("#projectPhaseTitle"),
+  projectPhaseDescription: document.querySelector("#projectPhaseDescription"),
+  projectPhaseStartDate: document.querySelector("#projectPhaseStartDate"),
+  projectPhaseEndDate: document.querySelector("#projectPhaseEndDate"),
+  projectPhaseMilestones: document.querySelector("#projectPhaseMilestones"),
+  addPhaseMilestoneButton: document.querySelector("#addPhaseMilestoneButton"),
+  closeProjectPhaseDialog: document.querySelector("#closeProjectPhaseDialog"),
+  cancelProjectPhaseButton: document.querySelector("#cancelProjectPhaseButton"),
+  projectMilestoneDialog: document.querySelector("#projectMilestoneDialog"),
+  projectMilestoneForm: document.querySelector("#projectMilestoneForm"),
+  projectMilestoneDialogTitle: document.querySelector("#projectMilestoneDialogTitle"),
+  projectMilestoneTitle: document.querySelector("#projectMilestoneTitle"),
+  projectMilestonePhase: document.querySelector("#projectMilestonePhase"),
+  projectMilestoneTargetDate: document.querySelector("#projectMilestoneTargetDate"),
+  projectMilestoneCriteria: document.querySelector("#projectMilestoneCriteria"),
+  closeProjectMilestoneDialog: document.querySelector("#closeProjectMilestoneDialog"),
+  cancelProjectMilestoneButton: document.querySelector("#cancelProjectMilestoneButton"),
+  skipOccurrenceButton: document.querySelector("#skipOccurrenceButton"),
   manageCategoriesButton: document.querySelector("#manageCategoriesButton"),
   activitySelectModeButton: document.querySelector("#activitySelectModeButton"),
   archiveToggleButton: document.querySelector("#archiveToggleButton"),
@@ -270,6 +357,40 @@ const elements = {
   accountButton: document.querySelector("#accountButton"),
   helpButton: document.querySelector("#helpButton"),
   addFab: document.querySelector("#addFab"),
+  addMenuDialog: document.querySelector("#addMenuDialog"),
+  addSingleActivityButton: document.querySelector("#addSingleActivityButton"),
+  openWeeklyBatchButton: document.querySelector("#openWeeklyBatchButton"),
+  openDailyBatchButton: document.querySelector("#openDailyBatchButton"),
+  cancelAddMenuButton: document.querySelector("#cancelAddMenuButton"),
+  batchScheduleDialog: document.querySelector("#batchScheduleDialog"),
+  closeBatchScheduleButton: document.querySelector("#closeBatchScheduleButton"),
+  batchModeKicker: document.querySelector("#batchModeKicker"),
+  batchScheduleTitle: document.querySelector("#batchScheduleTitle"),
+  batchDayModeButton: document.querySelector("#batchDayModeButton"),
+  batchWeekModeButton: document.querySelector("#batchWeekModeButton"),
+  batchDateField: document.querySelector("#batchDateField"),
+  batchDate: document.querySelector("#batchDate"),
+  batchWeekField: document.querySelector("#batchWeekField"),
+  batchWeek: document.querySelector("#batchWeek"),
+  batchRepeatField: document.querySelector("#batchRepeatField"),
+  batchRepeatMode: document.querySelector("#batchRepeatMode"),
+  batchWeeksField: document.querySelector("#batchWeeksField"),
+  batchEveryWeeks: document.querySelector("#batchEveryWeeks"),
+  batchEndDateField: document.querySelector("#batchEndDateField"),
+  batchRepeatEndDate: document.querySelector("#batchRepeatEndDate"),
+  batchViewStart: document.querySelector("#batchViewStart"),
+  batchViewEnd: document.querySelector("#batchViewEnd"),
+  batchScheduleHint: document.querySelector("#batchScheduleHint"),
+  batchSelectionBar: document.querySelector("#batchSelectionBar"),
+  batchSelectionSummary: document.querySelector("#batchSelectionSummary"),
+  batchPanelDragHandle: document.querySelector("#batchPanelDragHandle"),
+  batchPendingSummary: document.querySelector("#batchPendingSummary"),
+  batchFloatingRepeat: document.querySelector("#batchFloatingRepeat"),
+  batchSelectionResetButton: document.querySelector("#batchSelectionResetButton"),
+  batchSelectionConfirmButton: document.querySelector("#batchSelectionConfirmButton"),
+  batchCommitButton: document.querySelector("#batchCommitButton"),
+  batchScheduleGrid: document.querySelector("#batchScheduleGrid"),
+  batchFormRepeatNote: document.querySelector("#batchFormRepeatNote"),
   eventDialog: document.querySelector("#eventDialog"),
   eventForm: document.querySelector("#eventForm"),
   eventDialogKicker: document.querySelector("#eventDialogKicker"),
@@ -282,6 +403,9 @@ const elements = {
   eventName: document.querySelector("#eventName"),
   activityKindInputs: document.querySelectorAll('input[name="activityKind"]'),
   activityCategory: document.querySelector("#activityCategory"),
+  activityProject: document.querySelector("#activityProject"),
+  activityProjectPhase: document.querySelector("#activityProjectPhase"),
+  activityProjectField: document.querySelector("#activityProjectField"),
   eventDate: document.querySelector("#eventDate"),
   eventDateField: document.querySelector("#eventDateField"),
   startTime: document.querySelector("#startTime"),
@@ -299,6 +423,14 @@ const elements = {
   editScopeField: document.querySelector("#editScopeField"),
   editScopeInputs: document.querySelectorAll('input[name="editScope"]'),
   repeatModeField: document.querySelector("#repeatModeField"),
+  scheduleRepeatType: document.querySelector("#scheduleRepeatType"),
+  scheduleRepeatTypeField: document.querySelector("#scheduleRepeatTypeField"),
+  weeklyRepeatField: document.querySelector("#weeklyRepeatField"),
+  weeklyDayInputs: document.querySelectorAll('input[name="weeklyDay"]'),
+  repeatEveryWeeksField: document.querySelector("#repeatEveryWeeksField"),
+  repeatEveryWeeks: document.querySelector("#repeatEveryWeeks"),
+  repeatEndDateField: document.querySelector("#repeatEndDateField"),
+  repeatEndDate: document.querySelector("#repeatEndDate"),
   repeatEveryField: document.querySelector("#repeatEveryField"),
   reminderField: document.querySelector("#reminderField"),
   reminderModeInputs: document.querySelectorAll('input[name="reminderMode"]'),
@@ -492,6 +624,9 @@ const elements = {
   reviewExportScopeInputs: document.querySelectorAll(
     'input[name="reviewExportScope"]',
   ),
+  reviewExportFormatInputs: document.querySelectorAll(
+    'input[name="reviewExportFormat"]',
+  ),
   reviewExportWeekRange: document.querySelector("#reviewExportWeekRange"),
   reviewExportMonthRange: document.querySelector("#reviewExportMonthRange"),
   reviewExportYearRange: document.querySelector("#reviewExportYearRange"),
@@ -538,6 +673,8 @@ const elements = {
   focusFlowForm: document.querySelector("#focusFlowForm"),
   focusFlowDialogTitle: document.querySelector("#focusFlowDialogTitle"),
   focusFlowName: document.querySelector("#focusFlowName"),
+  focusFlowProject: document.querySelector("#focusFlowProject"),
+  focusFlowProjectPhase: document.querySelector("#focusFlowProjectPhase"),
   focusFlowNotes: document.querySelector("#focusFlowNotes"),
   focusFlowStepSelect: document.querySelector("#focusFlowStepSelect"),
   focusFlowStepMinutes: document.querySelector("#focusFlowStepMinutes"),
@@ -661,6 +798,11 @@ const state = {
   yearMigrationCompletedFor: initialData.yearMigrationCompletedFor,
   reviewEntries: initialData.reviewEntries,
   reviewReminder: initialData.reviewReminder,
+  projects: initialData.projects,
+  projectUpdates: initialData.projectUpdates,
+  projectPhases: initialData.projectPhases,
+  projectMilestones: initialData.projectMilestones,
+  projectFocusRuns: initialData.projectFocusRuns,
   focusProjects: initialData.focusProjects,
   focusFlows: initialData.focusFlows,
   focusQuotes: initialData.focusQuotes,
@@ -680,6 +822,11 @@ const state = {
   pendingArchive: null,
   restoringActivityId: null,
   activityQuery: "",
+  activityPageMode: "activities",
+  projectYear: Number(todayISO().slice(0, 4)),
+  activeProjectId: null,
+  editingProjectId: null,
+  editingProjectUpdateId: null,
   autoScrollDay: true,
   dayScrollTarget: null,
   notificationStatus: null,
@@ -689,6 +836,29 @@ const state = {
   pendingImportReviewEntries: null,
   pendingImportReviewReminder: null,
   pendingImportFocus: null,
+  pendingImportProjects: null,
+  pendingImportProjectUpdates: null,
+  pendingImportProjectPhases: null,
+  pendingImportProjectMilestones: null,
+  pendingImportProjectFocusRuns: null,
+  projectDetailTab: "plan",
+  projectDetailOpen: false,
+  batchSchedule: false,
+  batchMode: "day",
+  batchDate: todayISO(),
+  batchWeek: startOfWeek(todayISO()),
+  batchAnchor: null,
+  batchSelection: null,
+  batchViewStart: 0,
+  batchViewEnd: 48,
+  batchFormContext: false,
+  batchPending: [],
+  batchPendingContext: null,
+  batchPanelPosition: null,
+  batchReturnView: "day",
+  projectFilterId: null,
+  editingProjectPhaseId: null,
+  editingProjectMilestoneId: null,
   pendingSeriesEdit: null,
   pendingPause: null,
   pendingUpdate: null,
@@ -759,6 +929,11 @@ function loadInitialData() {
           loaded.state.yearMigrationCompletedFor,
         reviewEntries: loaded.state.reviewEntries,
         reviewReminder: loaded.state.reviewReminder,
+        projects: loaded.state.projects,
+        projectUpdates: loaded.state.projectUpdates,
+        projectPhases: loaded.state.projectPhases,
+        projectMilestones: loaded.state.projectMilestones,
+        projectFocusRuns: loaded.state.projectFocusRuns,
         focusProjects: loaded.state.focusProjects,
         focusFlows: loaded.state.focusFlows,
         focusQuotes: loaded.state.focusQuotes,
@@ -778,6 +953,11 @@ function loadInitialData() {
           loaded.state.yearMigrationCompletedFor,
         reviewEntries: loaded.state.reviewEntries,
         reviewReminder: loaded.state.reviewReminder,
+        projects: loaded.state.projects,
+        projectUpdates: loaded.state.projectUpdates,
+        projectPhases: loaded.state.projectPhases,
+        projectMilestones: loaded.state.projectMilestones,
+        projectFocusRuns: loaded.state.projectFocusRuns,
         focusProjects: loaded.state.focusProjects,
         focusFlows: loaded.state.focusFlows,
         focusQuotes: loaded.state.focusQuotes,
@@ -796,6 +976,7 @@ function loadInitialData() {
       reviewEntries: [],
       reviewReminder: normalizeReviewReminder(DEFAULT_REVIEW_REMINDER),
       ...emptyFocusState(),
+      ...emptyProjectState(),
       account: null,
       authenticated: false,
       storageCorrupt: loaded.status === "corrupt",
@@ -810,6 +991,11 @@ function loadInitialData() {
       yearMigrationCompletedFor: loaded.yearMigrationCompletedFor,
       reviewEntries: loaded.reviewEntries,
       reviewReminder: loaded.reviewReminder,
+      projects: loaded.projects,
+      projectUpdates: loaded.projectUpdates,
+      projectPhases: loaded.projectPhases,
+      projectMilestones: loaded.projectMilestones,
+      projectFocusRuns: loaded.projectFocusRuns,
       focusProjects: loaded.focusProjects,
       focusFlows: loaded.focusFlows,
       focusQuotes: loaded.focusQuotes,
@@ -828,6 +1014,7 @@ function loadInitialData() {
       reviewEntries: [],
       reviewReminder: normalizeReviewReminder(DEFAULT_REVIEW_REMINDER),
       ...emptyFocusState(),
+      ...emptyProjectState(),
       account: null,
       authenticated: true,
       storageCorrupt: false,
@@ -854,6 +1041,11 @@ function persistEvents() {
         focusQuotes: state.focusQuotes,
         focusWallpapers: state.focusWallpapers,
         focusPassword: state.focusPassword,
+        projects: state.projects,
+        projectUpdates: state.projectUpdates,
+        projectPhases: state.projectPhases,
+        projectMilestones: state.projectMilestones,
+        projectFocusRuns: state.projectFocusRuns,
       });
     } else {
       writeWebState({
@@ -867,6 +1059,11 @@ function persistEvents() {
         focusQuotes: state.focusQuotes,
         focusWallpapers: state.focusWallpapers,
         focusPassword: state.focusPassword,
+        projects: state.projects,
+        projectUpdates: state.projectUpdates,
+        projectPhases: state.projectPhases,
+        projectMilestones: state.projectMilestones,
+        projectFocusRuns: state.projectFocusRuns,
       });
     }
     if (nativeApp && state.authenticated) {
@@ -1270,6 +1467,7 @@ async function handleAuthSubmit(event) {
         DEFAULT_REVIEW_REMINDER,
       );
       Object.assign(state, emptyFocusState());
+      Object.assign(state, emptyProjectState());
       state.authenticated = true;
       state.storageCorrupt = false;
       persistEvents();
@@ -1357,7 +1555,8 @@ function snapshotBefore(reason) {
     nativeApp &&
     (state.events.length > 0 ||
       state.reviewEntries.length > 0 ||
-      state.focusProjects.length > 0)
+      state.focusProjects.length > 0 ||
+      state.projects.length > 0)
   ) {
     addRecoveryPoint(
       {
@@ -1371,6 +1570,11 @@ function snapshotBefore(reason) {
         focusQuotes: state.focusQuotes,
         focusWallpapers: state.focusWallpapers,
         focusPassword: state.focusPassword,
+        projects: state.projects,
+        projectUpdates: state.projectUpdates,
+        projectPhases: state.projectPhases,
+        projectMilestones: state.projectMilestones,
+        projectFocusRuns: state.projectFocusRuns,
       },
       reason,
     );
@@ -1453,6 +1657,7 @@ async function confirmAccountReset() {
     state.reviewEntries = [];
     state.reviewReminder = normalizeReviewReminder(DEFAULT_REVIEW_REMINDER);
     Object.assign(state, emptyFocusState());
+    Object.assign(state, emptyProjectState());
     state.storageCorrupt = false;
     state.notificationStatus = null;
     elements.resetAccountDialog.close();
@@ -1486,6 +1691,17 @@ function downloadTextFile(
   URL.revokeObjectURL(url);
 }
 
+function downloadBytesFile(filename, bytes, mime) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function exportActivities() {
   try {
     const backup = createBackup(state.events, {
@@ -1498,6 +1714,11 @@ async function exportActivities() {
       focusFlows: state.focusFlows,
       focusQuotes: state.focusQuotes,
       focusWallpapers: state.focusWallpapers,
+      projects: state.projects,
+      projectUpdates: state.projectUpdates,
+      projectPhases: state.projectPhases,
+      projectMilestones: state.projectMilestones,
+      projectFocusRuns: state.projectFocusRuns,
     });
     const contents = JSON.stringify(backup, null, 2);
     const filename = backupFilename();
@@ -1557,6 +1778,11 @@ async function handleImportFile(event) {
       focusWallpapers: backup.focusWallpapers,
       focusPassword: null,
     };
+    state.pendingImportProjects = backup.projects;
+    state.pendingImportProjectUpdates = backup.projectUpdates;
+    state.pendingImportProjectPhases = backup.projectPhases;
+    state.pendingImportProjectMilestones = backup.projectMilestones;
+    state.pendingImportProjectFocusRuns = backup.projectFocusRuns;
     const incoming = summarizeEvents(backup.events);
     elements.importDialogMessage.textContent =
       `将用 ${backup.eventCount} 项活动替换当前 ${state.events.length} 项活动。` +
@@ -1565,6 +1791,7 @@ async function handleImportFile(event) {
       `${incoming.checkinCount} 个打卡；${incoming.pausedCount} 个暂停项目和 ` +
       `${incoming.overrideCount} 次单次调整；${backup.reviewCount} 天回顾；` +
       `${backup.focusProjects.length} 个专注项目。` +
+      `${backup.projects.length} 个长期项目和 ${backup.projectUpdates.length} 条项目进展。` +
       "账户不会改变；导入后专注密码会关闭。";
     elements.importDialog.showModal();
   } catch (error) {
@@ -1595,12 +1822,29 @@ function confirmImport() {
     state,
     state.pendingImportFocus ?? emptyFocusState(),
   );
+  const importedProjects = normalizeProjectState({
+    projects: state.pendingImportProjects,
+    projectUpdates: state.pendingImportProjectUpdates,
+    projectPhases: state.pendingImportProjectPhases,
+    projectMilestones: state.pendingImportProjectMilestones,
+    projectFocusRuns: state.pendingImportProjectFocusRuns,
+  });
+  state.projects = importedProjects.projects;
+  state.projectUpdates = importedProjects.projectUpdates;
+  state.projectPhases = importedProjects.projectPhases;
+  state.projectMilestones = importedProjects.projectMilestones;
+  state.projectFocusRuns = importedProjects.projectFocusRuns;
   state.pendingImportEvents = null;
   state.pendingImportCategories = null;
   state.pendingImportMigrationYear = null;
   state.pendingImportReviewEntries = null;
   state.pendingImportReviewReminder = null;
   state.pendingImportFocus = null;
+  state.pendingImportProjects = null;
+  state.pendingImportProjectUpdates = null;
+  state.pendingImportProjectPhases = null;
+  state.pendingImportProjectMilestones = null;
+  state.pendingImportProjectFocusRuns = null;
   persistEvents();
   elements.importDialog.close();
   state.view = "day";
@@ -1649,6 +1893,11 @@ function renderRecoveryDialog() {
         state.focusQuotes = point.focusQuotes;
         state.focusWallpapers = point.focusWallpapers;
         state.focusPassword = point.focusPassword;
+        state.projects = point.projects ?? [];
+        state.projectUpdates = point.projectUpdates ?? [];
+        state.projectPhases = point.projectPhases ?? [];
+        state.projectMilestones = point.projectMilestones ?? [];
+        state.projectFocusRuns = point.projectFocusRuns ?? [];
         persistEvents();
         elements.recoveryDialog.close();
         state.view = "day";
@@ -1819,6 +2068,21 @@ function render(options = {}) {
   const todaysDate = todayISO();
   const window = getScheduleWindow(todaysDate);
   ensureStateWithinWindow(window);
+  const filteredProject = state.projects.find(
+    (project) => project.id === state.projectFilterId,
+  );
+  const projectContext = Boolean(
+    state.projectDetailOpen &&
+      filteredProject &&
+      ["day", "week", "month", "project"].includes(state.view),
+  );
+  const filterVisible = Boolean(
+    projectContext,
+  );
+  elements.projectFilterBanner.hidden = !filterVisible;
+  if (filterVisible) {
+    elements.projectFilterName.textContent = filteredProject.title;
+  }
 
   elements.dayView.hidden = state.view !== "day";
   elements.weekView.hidden = state.view !== "week";
@@ -1826,6 +2090,9 @@ function render(options = {}) {
   elements.focusView.hidden = state.view !== "focus";
   elements.reviewView.hidden = state.view !== "review";
   elements.activityView.hidden = state.view !== "activity";
+  elements.projectView.hidden = state.view !== "project";
+  elements.bottomNav.hidden = projectContext;
+  elements.projectSubnav.hidden = !projectContext;
   elements.dayNavButton.classList.toggle("is-active", state.view === "day");
   elements.weekNavButton.classList.toggle("is-active", state.view === "week");
   elements.monthNavButton.classList.toggle("is-active", state.view === "month");
@@ -1837,10 +2104,24 @@ function render(options = {}) {
     "is-active",
     state.view === "activity",
   );
+  elements.projectNavButton.classList.toggle(
+    "is-active",
+    state.view === "project",
+  );
   elements.reviewNavButton.classList.toggle(
     "is-active",
     state.view === "review",
   );
+  for (const button of elements.projectSubnav.querySelectorAll("button")) {
+    const tab = button.dataset.projectTab;
+    const active =
+      projectContext &&
+      ((tab === "today" && state.view === "day") ||
+        (tab === "week" && state.view === "week") ||
+        (tab === "month" && state.view === "month") ||
+        (state.view === "project" && state.projectDetailTab === tab));
+    button.classList.toggle("is-active", active);
+  }
   elements.dayNavButton.setAttribute(
     "aria-current",
     state.view === "day" ? "page" : "false",
@@ -1865,7 +2146,7 @@ function render(options = {}) {
     "aria-current",
     state.view === "review" ? "page" : "false",
   );
-  const hideAddActions = ["review", "focus"].includes(state.view);
+  const hideAddActions = ["review", "focus", "project"].includes(state.view);
   elements.addFab.hidden =
     hideAddActions || (nativeApp && !state.authenticated);
 
@@ -1879,19 +2160,29 @@ function render(options = {}) {
     renderFocus();
   } else if (state.view === "review") {
     renderReview();
+  } else if (state.view === "project") {
+    renderProjectWorkspace();
   } else {
     renderActivities(window);
   }
 }
 
+function scopedEvents() {
+  return state.projectFilterId
+    ? state.events.filter(
+        (activity) => activity.projectId === state.projectFilterId,
+      )
+    : state.events;
+}
+
 function renderDay(window, options = {}) {
   const previousScrollTop = elements.timelineScroll.scrollTop;
-  const occurrences = occurrencesOnDate(state.events, state.selectedDate);
+  const occurrences = occurrencesOnDate(scopedEvents(), state.selectedDate);
   const today = todayISO();
   const isToday = state.selectedDate === today;
   const shortcutCount = renderDayShortcuts(isToday);
   const dueTodos = todosDueOnDate(
-    state.events,
+    scopedEvents(),
     state.selectedDate,
   ).filter((activity) => !isTodoOverdue(activity)).length;
 
@@ -1947,10 +2238,10 @@ function renderDayShortcuts(isToday) {
     state.events,
     state.selectedDate,
   ).filter((activity) => !isTodoOverdue(activity));
-  const overdue = isToday ? overdueTodos(state.events) : [];
+  const overdue = isToday ? overdueTodos(scopedEvents()) : [];
   const checkins =
     state.selectedDate <= todayISO()
-      ? activeCheckinsForDate(state.events, state.selectedDate)
+      ? activeCheckinsForDate(scopedEvents(), state.selectedDate)
       : [];
 
   const appendSection = (title, items, type) => {
@@ -2112,7 +2403,7 @@ function renderTimeline(occurrences, isToday) {
     fragment.append(button);
   }
 
-  for (const todo of todosDueOnDate(state.events, state.selectedDate)) {
+  for (const todo of todosDueOnDate(scopedEvents(), state.selectedDate)) {
     const marker = document.createElement("button");
     const minutes = timeToMinutes(todo.deadlineTime);
     marker.type = "button";
@@ -2190,7 +2481,7 @@ function layoutOccurrences(occurrences) {
 
 function scrollTimelineToContext(occurrences, isToday) {
   let targetMinutes;
-  const dayTodos = todosDueOnDate(state.events, state.selectedDate);
+  const dayTodos = todosDueOnDate(scopedEvents(), state.selectedDate);
 
   if (state.dayScrollTarget !== null) {
     targetMinutes = state.dayScrollTarget;
@@ -2221,16 +2512,16 @@ function renderWeek(window) {
   const visibleEnd = weekEnd > window.endDate ? window.endDate : weekEnd;
   const occurrences =
     visibleStart <= visibleEnd
-      ? occurrencesBetween(state.events, visibleStart, visibleEnd)
+      ? occurrencesBetween(scopedEvents(), visibleStart, visibleEnd)
       : [];
   const firstWeek = startOfWeek(window.startDate);
   const lastWeek = startOfWeek(window.endDate);
   const currentWeek = startOfWeek(todayISO());
-  const overdue = overdueTodos(state.events);
+  const overdue = overdueTodos(scopedEvents());
   const dueByDate = new Map();
   if (visibleStart <= visibleEnd) {
     for (let date = visibleStart; date <= visibleEnd; date = addDays(date, 1)) {
-      const items = todosDueOnDate(state.events, date).filter(
+      const items = todosDueOnDate(scopedEvents(), date).filter(
         (activity) => !isTodoOverdue(activity),
       );
       if (items.length > 0) {
@@ -2242,7 +2533,7 @@ function renderWeek(window) {
     (total, items) => total + items.length,
     0,
   );
-  const activeCheckins = state.events.filter(
+  const activeCheckins = scopedEvents().filter(
     (activity) =>
       activity.kind === "checkin" &&
       !isActivityArchived(activity) &&
@@ -2285,7 +2576,7 @@ function renderWeek(window) {
     const date = addDays(weekStart, offset);
     const enabled = date >= window.startDate && date <= window.endDate;
     const dayOccurrences = enabled
-      ? occurrencesOnDate(state.events, date)
+      ? occurrencesOnDate(scopedEvents(), date)
       : [];
     const day = document.createElement("article");
     const header = document.createElement("div");
@@ -2478,11 +2769,11 @@ function renderMonth(window) {
   const gridStart = addDays(monthStart, -leadingDays);
   const gridEnd = addDays(gridStart, 41);
   const occupancy = occupancyByDayBetween(
-    state.events,
+    scopedEvents(),
     window.startDate,
     window.endDate,
   );
-  const todoCounts = todoCountByDate(state.events);
+  const todoCounts = todoCountByDate(scopedEvents());
   const busyCount = [...occupancy.entries()].filter(
     ([date]) => date >= monthStart && date <= monthEnd,
   ).length;
@@ -2799,6 +3090,7 @@ function createFocusProjectRow(project) {
   edit.type = "button";
   edit.className = "secondary-button";
   edit.textContent = "编辑";
+  edit.hidden = true;
   edit.addEventListener("click", () => openFocusProjectDialog(project));
   calendar.type = "button";
   calendar.className = "secondary-button";
@@ -3494,7 +3786,7 @@ function populateFocusFlowProjectSelect(selectedId = null) {
   );
 }
 
-function openFocusFlowDialog(flow = null) {
+function openFocusFlowDialog(flow = null, projectId = null) {
   if (state.focusProjects.length === 0) {
     showToast("请先创建至少一个单次项目");
     return;
@@ -3509,6 +3801,31 @@ function openFocusFlowDialog(flow = null) {
     : "新建周期专注";
   elements.focusFlowName.value = flow?.title ?? "";
   elements.focusFlowNotes.value = flow?.notes ?? "";
+  const projectOptions = [document.createElement("option")];
+  projectOptions[0].value = "";
+  projectOptions[0].textContent = "不属于长期项目";
+  for (const item of state.projects) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.title;
+    option.selected = item.id === (flow?.projectId ?? projectId);
+    projectOptions.push(option);
+  }
+  elements.focusFlowProject.replaceChildren(...projectOptions);
+  const chosenProject = elements.focusFlowProject.value;
+  const phaseOptions = [document.createElement("option")];
+  phaseOptions[0].value = "";
+  phaseOptions[0].textContent = "不指定阶段";
+  for (const phase of state.projectPhases.filter(
+    (item) => item.projectId === chosenProject,
+  )) {
+    const option = document.createElement("option");
+    option.value = phase.id;
+    option.textContent = phase.title;
+    option.selected = phase.id === flow?.projectPhaseId;
+    phaseOptions.push(option);
+  }
+  elements.focusFlowProjectPhase.replaceChildren(...phaseOptions);
   elements.focusFlowError.hidden = true;
   populateFocusFlowProjectSelect();
   renderFocusFlowStepEditor();
@@ -3544,6 +3861,9 @@ function handleFocusFlowSubmit(event) {
     title: elements.focusFlowName.value,
     notes: elements.focusFlowNotes.value,
     steps: state.focusFlowDraftSteps,
+    projectId: elements.focusFlowProject.value || null,
+    projectPhaseId:
+      elements.focusFlowProjectPhase.value || null,
   };
   const error = validateFocusFlowInput(input, state.focusProjects);
   if (error) {
@@ -3556,6 +3876,16 @@ function handleFocusFlowSubmit(event) {
         (flow) => flow.id === state.editingFocusFlowId,
       )
     : null;
+  if (
+    existing &&
+    state.focusRun?.flowId === existing.id &&
+    (elements.focusFlowProject.value || null) !== (existing.projectId || null)
+  ) {
+    elements.focusFlowError.textContent =
+      "当前流程正在运行，请先完成或结束后再修改项目归属";
+    elements.focusFlowError.hidden = false;
+    return;
+  }
   const flow = focusFlowFromInput(
     input,
     state.focusProjects,
@@ -3819,11 +4149,11 @@ function persistFocusRunProgress(session = state.focusRun) {
     return;
   }
   if (session.status === "running") {
-    const advanced = advanceFocusRun(
+    const advanced = creditProjectFocusSteps(advanceFocusRun(
       session,
       state.focusProjects,
       new Date(),
-    );
+    ));
     state.focusRun = advanced.session;
     state.focusProjects = advanced.projects;
     if (advanced.completedSteps.length > 0) {
@@ -3839,11 +4169,11 @@ function pauseFocusRun() {
   if (!state.focusRun || state.focusRun.status !== "running") {
     return;
   }
-  const advanced = advanceFocusRun(
+  const advanced = creditProjectFocusSteps(advanceFocusRun(
     state.focusRun,
     state.focusProjects,
     new Date(),
-  );
+  ));
   state.focusRun = advanced.session;
   state.focusProjects = advanced.projects;
   if (advanced.completedSteps.length > 0) {
@@ -3908,9 +4238,88 @@ function addCurrentFocusTime(completed) {
     elapsed,
     { completed },
   );
+  if (state.focusRun?.projectId && step.type === "focus") {
+    const now = new Date();
+    const seconds = state.focusRun.projectFocusSeconds + elapsed;
+    state.projectFocusRuns = settleProjectFocusRun(
+      state.projectFocusRuns,
+      {
+        sessionId: state.focusRun.id,
+        projectId: state.focusRun.projectId,
+        flowId: state.focusRun.flowId,
+        flowTitle: state.focusRun.title,
+        startedAt: state.focusRun.createdAt,
+        settledAt: now.toISOString(),
+        additionalSeconds: elapsed,
+        dailySeconds: distributeFocusSeconds(
+          elapsed,
+          state.focusRun.projectLastSettlementAt ?? state.focusRun.createdAt,
+          now,
+        ),
+        completed,
+        endedEarly: !completed,
+      },
+    );
+    state.focusRun.projectFocusSeconds = seconds;
+    state.focusRun.projectLastSettlementAt = now.toISOString();
+  }
+}
+
+function creditProjectFocusSteps(advanced, now = new Date()) {
+  const session = advanced.session;
+  if (!session?.projectId || advanced.completedSteps.length === 0) {
+    return advanced;
+  }
+  const seconds = advanced.completedSteps
+    .filter((step) => step.type === "focus")
+    .reduce((total, step) => total + step.durationSeconds, 0);
+  if (seconds === 0) return advanced;
+  const timestamp = now.toISOString();
+  state.projectFocusRuns = settleProjectFocusRun(
+    state.projectFocusRuns,
+    {
+      sessionId: session.id,
+      projectId: session.projectId,
+      flowId: session.flowId,
+      flowTitle: session.title,
+      startedAt: session.createdAt,
+      settledAt: null,
+      additionalSeconds: seconds,
+      dailySeconds: distributeFocusSeconds(
+        seconds,
+        session.projectLastSettlementAt ?? session.createdAt,
+        timestamp,
+      ),
+    },
+  );
+  return {
+    ...advanced,
+    session: {
+      ...session,
+      projectFocusSeconds: (session.projectFocusSeconds ?? 0) + seconds,
+      projectLastSettlementAt: timestamp,
+    },
+  };
 }
 
 function finishFocusRun() {
+  if (state.focusRun?.projectId) {
+    const run = state.projectFocusRuns.find(
+      (item) => item.sessionId === state.focusRun.id,
+    );
+    if (run) {
+      state.projectFocusRuns = state.projectFocusRuns.map((item) =>
+        item.sessionId === state.focusRun.id
+          ? {
+              ...item,
+              settledAt: item.settledAt ?? new Date().toISOString(),
+              completed: state.focusRun.status === "completed",
+              endedEarly: state.focusRun.status !== "completed",
+            }
+          : item,
+      );
+    }
+  }
   window.clearInterval(state.focusTimer);
   state.focusTimer = null;
   clearFocusSession();
@@ -3950,11 +4359,11 @@ function tickFocusRun() {
   if (state.focusRun.status !== "running") {
     return;
   }
-  const advanced = advanceFocusRun(
+  const advanced = creditProjectFocusSteps(advanceFocusRun(
     state.focusRun,
     state.focusProjects,
     new Date(),
-  );
+  ));
   const changedStep = advanced.completedSteps.length > 0;
   state.focusRun = advanced.session;
   state.focusProjects = advanced.projects;
@@ -4040,6 +4449,20 @@ async function startFocus(project, flow) {
   if (!session) {
     showToast("这个专注没有可运行的步骤");
     return;
+  }
+  if (session.projectId) {
+    state.projectFocusRuns = settleProjectFocusRun(
+      state.projectFocusRuns,
+      {
+        sessionId: session.id,
+        projectId: session.projectId,
+        flowId: session.flowId,
+        flowTitle: session.title,
+        startedAt: session.createdAt,
+        additionalSeconds: 0,
+      },
+    );
+    persistEvents();
   }
   session.wallpaperId = randomItem(state.focusWallpapers)?.id ?? null;
   session.quoteId = randomItem(state.focusQuotes)?.id ?? null;
@@ -4181,7 +4604,9 @@ function renderReview() {
   const editable = date === today;
   const snapshot =
     entry?.activitySnapshot ??
-    (editable ? buildReviewActivitySnapshot(state.events, date) : null);
+    (editable
+      ? buildReviewActivitySnapshot(state.events, date, state.projects)
+      : null);
 
   elements.viewKicker.textContent = editable ? "今日回顾" : "回顾记录";
   elements.viewTitle.textContent = formatDayTitle(date);
@@ -4257,7 +4682,11 @@ function handleReviewSubmit(event) {
   const existing = reviewEntryForDate(state.reviewDate);
   const snapshot =
     existing?.activitySnapshot ??
-    buildReviewActivitySnapshot(state.events, state.reviewDate);
+    buildReviewActivitySnapshot(
+      state.events,
+      state.reviewDate,
+      state.projects,
+    );
   let entry;
   try {
     entry = createReviewEntry(input, {
@@ -4316,19 +4745,31 @@ function reviewExportInfo(scope, date) {
       : scope === "month"
         ? formatMonthTitle(range.startDate)
         : `${range.startDate.slice(0, 4)}年`;
-  const filename =
+  const projectUpdates = state.projectUpdates.filter(
+    (item) =>
+      item.date >= range.startDate && item.date <= range.endDate,
+  );
+  const basename =
     scope === "week"
-      ? `daily-route-review-${range.startDate}-${range.endDate}.md`
+      ? `daily-route-review-${range.startDate}-${range.endDate}`
       : scope === "month"
-        ? `daily-route-review-${range.startDate.slice(0, 7)}.md`
-        : `daily-route-review-${range.startDate.slice(0, 4)}.md`;
+        ? `daily-route-review-${range.startDate.slice(0, 7)}`
+        : `daily-route-review-${range.startDate.slice(0, 4)}`;
   return {
     ...range,
     label,
     entries,
-    filename,
+    projectUpdates,
+    basename,
     title: `Daily Route 回顾 · ${label}`,
   };
+}
+
+function currentReviewExportFormat() {
+  return (
+    [...elements.reviewExportFormatInputs].find((input) => input.checked)
+      ?.value ?? "xlsx"
+  );
 }
 
 function currentReviewExportScope() {
@@ -4352,16 +4793,20 @@ function refreshReviewExportDialog() {
   elements.reviewExportYearRange.textContent =
     `${year.startDate} 至 ${year.endDate}`;
   elements.reviewExportCount.textContent =
-    info.entries.length === 0
-      ? "所选范围没有已保存的回顾。"
-      : `所选范围有 ${info.entries.length} 天回顾可导出。`;
-  elements.confirmReviewExportButton.disabled = info.entries.length === 0;
+    info.entries.length === 0 && info.projectUpdates.length === 0
+      ? "所选范围没有已保存的回顾或项目进展。"
+      : `所选范围有 ${info.entries.length} 天回顾和 ${info.projectUpdates.length} 条项目进展。`;
+  elements.confirmReviewExportButton.disabled =
+    info.entries.length === 0 && info.projectUpdates.length === 0;
 }
 
 function openReviewExportDialog(scope = "week") {
   state.reviewExportScope = scope;
   for (const input of elements.reviewExportScopeInputs) {
     input.checked = input.value === scope;
+  }
+  for (const input of elements.reviewExportFormatInputs) {
+    input.checked = input.value === "xlsx";
   }
   refreshReviewExportDialog();
   elements.reviewExportDialog.showModal();
@@ -4373,31 +4818,51 @@ async function exportSelectedReviewRange() {
     state.reviewDate,
   );
   if (info.entries.length === 0) {
-    showToast("所选范围没有已保存的回顾");
-    return;
+    if (info.projectUpdates.length === 0) {
+      showToast("所选范围没有已保存的回顾或项目进展");
+      return;
+    }
   }
-  const contents = buildReviewMarkdown(info.entries, {
+  const format = currentReviewExportFormat();
+  const options = {
     startDate: info.startDate,
     endDate: info.endDate,
     title: info.title,
-  });
+    projects: state.projects,
+    projectUpdates: state.projectUpdates,
+    projectPhases: state.projectPhases,
+    projectMilestones: state.projectMilestones,
+    projectFocusRuns: state.projectFocusRuns,
+  };
   elements.confirmReviewExportButton.disabled = true;
   try {
-    if (nativeApp) {
-      const shared = await shareNativeTextFile(info.filename, contents, {
-        title: "Daily Route 回顾册",
-        text: info.title,
-        dialogTitle: "导出回顾册",
-      });
-      if (!shared) {
-        throw new Error("当前设备无法打开系统分享面板");
+    if (format === "xlsx") {
+      const workbook = buildReviewWorkbook(info.entries, options);
+      const bytes = createXlsx(workbook.sheets);
+      const filename = `${info.basename}.xlsx`;
+      if (nativeApp) {
+        const shared = await shareNativeBinaryFile(filename, bytes, {
+          title: "Daily Route 回顾", text: info.title, dialogTitle: "导出回顾",
+        });
+        if (!shared) throw new Error("当前设备无法打开系统分享面板");
+      } else {
+        downloadBytesFile(
+          filename,
+          bytes,
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        );
       }
     } else {
-      downloadTextFile(
-        info.filename,
-        contents,
-        "text/markdown;charset=utf-8",
-      );
+      const contents = buildReviewMarkdown(info.entries, options);
+      const filename = `${info.basename}.md`;
+      if (nativeApp) {
+        const shared = await shareNativeTextFile(filename, contents, {
+          title: "Daily Route 回顾册", text: info.title, dialogTitle: "导出回顾册",
+        });
+        if (!shared) throw new Error("当前设备无法打开系统分享面板");
+      } else {
+        downloadTextFile(filename, contents, "text/markdown;charset=utf-8");
+      }
     }
     elements.reviewExportDialog.close();
     showToast("回顾册已导出");
@@ -4476,7 +4941,1127 @@ function activityRuleText(series) {
   return parts.join(" · ");
 }
 
+function projectMemberYears(projectId) {
+  const years = state.events
+    .filter((activity) => activity.projectId === projectId)
+    .map((activity) => activity.year);
+  const current = Number(todayISO().slice(0, 4));
+  return [...new Set([current, ...years])].sort((a, b) => b - a);
+}
+
+function toggleProjectStatus(project) {
+  const apply = () => {
+    snapshotBefore("修改项目状态前");
+    state.projects = state.projects.map((item) =>
+      item.id === project.id
+        ? {
+            ...item,
+            status: item.status === "completed" ? "active" : "completed",
+            updatedAt: new Date().toISOString(),
+          }
+        : item,
+    );
+    persistEvents();
+    render();
+  };
+  const incomplete = state.projectMilestones.filter(
+    (item) => item.projectId === project.id && !item.completedAt,
+  );
+  if (project.status === "active" && incomplete.length > 0) {
+    openGenericConfirmation({
+      title: "仍有未完成里程碑",
+      message: `还有 ${incomplete.length} 项里程碑未完成。完成项目不会自动完成它们，确定继续吗？`,
+      confirmText: "仍然完成并归档",
+      action: apply,
+    });
+  } else apply();
+}
+
+function deleteProject(project) {
+  openGenericConfirmation({
+    title: "永久删除长期项目？",
+    message: "阶段、里程碑、项目进展和项目专注历史会删除；关联活动和周期专注流程会保留并解除归属。",
+    confirmText: "确认删除项目",
+    danger: true,
+    action: () => {
+      snapshotBefore("删除长期项目前");
+      state.projects = state.projects.filter((item) => item.id !== project.id);
+      state.projectUpdates = state.projectUpdates.filter((item) => item.projectId !== project.id);
+      state.projectPhases = state.projectPhases.filter((item) => item.projectId !== project.id);
+      state.projectMilestones = state.projectMilestones.filter((item) => item.projectId !== project.id);
+      state.projectFocusRuns = state.projectFocusRuns.filter((item) => item.projectId !== project.id);
+      state.events = state.events.map((activity) =>
+        activity.projectId === project.id
+          ? { ...activity, projectId: null, projectPhaseId: null }
+          : activity,
+      );
+      state.focusFlows = state.focusFlows.map((flow) =>
+        flow.projectId === project.id
+          ? { ...flow, projectId: null, projectPhaseId: null }
+          : flow,
+      );
+      if (state.projectFilterId === project.id) {
+        state.projectFilterId = null;
+        state.projectDetailOpen = false;
+      }
+      state.activeProjectId = state.projects[0]?.id ?? null;
+      persistEvents();
+      render();
+      showToast("项目已删除，关联活动已保留");
+    },
+  });
+}
+
+function openProjectDialog(project = null) {
+  state.editingProjectId = project?.id ?? null;
+  elements.projectDialogTitle.textContent = project
+    ? "编辑长期项目"
+    : "新建项目";
+  elements.projectTitle.value = project?.title ?? "";
+  elements.projectDescription.value = project?.description ?? "";
+  elements.projectStartedOn.value = project?.startedOn ?? todayISO();
+  elements.projectStatus.value = project?.status ?? "active";
+  elements.projectDialog.showModal();
+}
+
+function saveProject(event) {
+  event.preventDefault();
+  const existing = state.projects.find(
+    (project) => project.id === state.editingProjectId,
+  );
+  const candidate = createProject(
+    {
+      title: elements.projectTitle.value,
+      description: elements.projectDescription.value,
+      startedOn: elements.projectStartedOn.value,
+      status: elements.projectStatus.value,
+    },
+    existing,
+  );
+  if (!candidate) {
+    showToast("请填写项目名称和有效的开始日期");
+    return;
+  }
+  snapshotBefore(existing ? "修改长期项目前" : "新建长期项目前");
+  state.projects = existing
+    ? state.projects.map((project) =>
+        project.id === existing.id ? candidate : project,
+      )
+    : [...state.projects, candidate];
+  state.activeProjectId = candidate.id;
+  state.projectYear = Number(todayISO().slice(0, 4));
+  persistEvents();
+  elements.projectDialog.close();
+  render();
+  showToast(existing ? "项目已更新" : "项目已创建");
+}
+
+function openProjectUpdateDialog(update = null) {
+  state.editingProjectUpdateId = update?.id ?? null;
+  elements.projectUpdateDialogTitle.textContent = update
+    ? "编辑项目进展"
+    : "记录进展";
+  elements.projectUpdateDate.value = update?.date ?? todayISO();
+  elements.projectUpdateDate.max = todayISO();
+  elements.projectUpdateTitle.value = update?.title ?? "";
+  elements.projectUpdateContent.value = update?.summary ?? update?.content ?? "";
+  elements.projectUpdateReflection.value = update?.reflection ?? "";
+  elements.projectUpdateNextSteps.value = update?.nextSteps ?? "";
+  elements.projectUpdateDialog.showModal();
+}
+
+function saveProjectUpdate(event) {
+  event.preventDefault();
+  const projectId = state.activeProjectId;
+  if (!projectId) {
+    return;
+  }
+  const date = elements.projectUpdateDate.value;
+  if (!date || date > todayISO()) {
+    showToast("进展日期不能晚于今天");
+    return;
+  }
+  const existing = state.projectUpdates.find(
+    (item) => item.id === state.editingProjectUpdateId,
+  );
+  const project = state.projects.find((item) => item.id === projectId);
+  const autoSummary =
+    existing
+      ? existing.autoSummary
+      : project
+        ? buildProjectAutoSummary({
+            project,
+            events: state.events,
+            projectMilestones: state.projectMilestones,
+            projectUpdates: state.projectUpdates,
+            projectFocusRuns: state.projectFocusRuns,
+            date,
+          })
+        : null;
+  const candidate = createProjectUpdate(
+    {
+      date,
+      title: elements.projectUpdateTitle.value,
+      summary: elements.projectUpdateContent.value,
+      reflection: elements.projectUpdateReflection.value,
+      nextSteps: elements.projectUpdateNextSteps.value,
+      autoSummary,
+    },
+    projectId,
+    existing,
+  );
+  if (!candidate) {
+    showToast("请填写进展正文");
+    return;
+  }
+  snapshotBefore(existing ? "修改项目进展前" : "添加项目进展前");
+  state.projectUpdates = existing
+    ? state.projectUpdates.map((item) =>
+        item.id === existing.id ? candidate : item,
+      )
+    : [...state.projectUpdates, candidate];
+  persistEvents();
+  elements.projectUpdateDialog.close();
+  render();
+  showToast(existing ? "进展已更新" : "进展已记录");
+}
+
+function appendPhaseMilestoneRow(milestone = null) {
+  const row = document.createElement("div");
+  row.className = "project-phase-milestone-row";
+  row.dataset.milestoneId = milestone?.id ?? "";
+  const title = document.createElement("input");
+  title.placeholder = "里程碑名称";
+  title.maxLength = 80;
+  title.value = milestone?.title ?? "";
+  const date = document.createElement("input");
+  date.type = "date";
+  date.value =
+    milestone?.targetDate ??
+    (elements.projectPhaseEndDate.value || todayISO());
+  const criteria = document.createElement("textarea");
+  criteria.rows = 2;
+  criteria.maxLength = 1000;
+  criteria.placeholder = "完成标准（选填）";
+  criteria.value = milestone?.completionCriteria ?? "";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "text-button danger-text";
+  remove.textContent = "移除";
+  remove.addEventListener("click", () => row.remove());
+  row.append(title, date, criteria, remove);
+  elements.projectPhaseMilestones.append(row);
+}
+
+function openProjectPhaseDialog(phase = null) {
+  state.editingProjectPhaseId = phase?.id ?? null;
+  const project = state.projects.find((item) => item.id === state.activeProjectId);
+  const phases = state.projectPhases
+    .filter((item) => item.projectId === state.activeProjectId)
+    .sort((left, right) => left.order - right.order);
+  elements.projectPhaseDialogTitle.textContent = phase ? "编辑阶段" : "新增阶段";
+  elements.projectPhaseTitle.value = phase?.title ?? "";
+  elements.projectPhaseDescription.value = phase?.description ?? "";
+  const previous = phases.filter((item) => item.id !== phase?.id).at(-1);
+  elements.projectPhaseStartDate.min = project?.startedOn ?? todayISO();
+  elements.projectPhaseStartDate.value =
+    phase?.startDate ?? (previous?.endDate ? addDays(previous.endDate, 1) : project?.startedOn ?? todayISO());
+  elements.projectPhaseEndDate.min = elements.projectPhaseStartDate.value;
+  elements.projectPhaseEndDate.value =
+    phase?.endDate ?? addDays(elements.projectPhaseStartDate.value, 30);
+  elements.projectPhaseMilestones.replaceChildren();
+  const milestones = state.projectMilestones.filter(
+    (item) => item.phaseId === phase?.id,
+  );
+  if (milestones.length === 0) appendPhaseMilestoneRow();
+  else milestones.forEach((item) => appendPhaseMilestoneRow(item));
+  elements.projectPhaseDialog.showModal();
+}
+
+function saveProjectPhase(event) {
+  event.preventDefault();
+  const projectId = state.activeProjectId;
+  if (!projectId) return;
+  const existing = state.projectPhases.find(
+    (item) => item.id === state.editingProjectPhaseId,
+  );
+  const phase = createProjectPhase(
+    {
+      title: elements.projectPhaseTitle.value,
+      description: elements.projectPhaseDescription.value,
+      startDate: elements.projectPhaseStartDate.value,
+      endDate: elements.projectPhaseEndDate.value,
+    },
+    projectId,
+    existing,
+  );
+  if (!phase) {
+    showToast("请填写阶段名称和有效的起止日期");
+    return;
+  }
+  const scheduleError = validateProjectPhaseSchedule(
+    state.projectPhases,
+    projectId,
+    phase,
+    state.projects.find((item) => item.id === projectId)?.startedOn ?? todayISO(),
+  );
+  if (scheduleError) {
+    showToast(scheduleError);
+    return;
+  }
+  const rows = [...elements.projectPhaseMilestones.querySelectorAll(
+    ".project-phase-milestone-row",
+  )];
+  const milestones = rows.map((row) => ({
+    id: row.dataset.milestoneId || null,
+    title: row.querySelector("input:not([type='date'])")?.value ?? "",
+    targetDate: row.querySelector("input[type='date']")?.value ?? "",
+    completionCriteria: row.querySelector("textarea")?.value ?? "",
+  }));
+  if (
+    milestones.length === 0 ||
+    milestones.some((item) => !item.title.trim() || !item.targetDate)
+  ) {
+    showToast("每个阶段至少需要一个名称和目标日期完整的里程碑");
+    return;
+  }
+  if (!existing) {
+    phase.order =
+      state.projectPhases.filter((item) => item.projectId === projectId).length;
+  }
+  snapshotBefore(existing ? "修改项目阶段前" : "新增项目阶段前");
+  state.projectPhases = existing
+    ? state.projectPhases.map((item) => item.id === existing.id ? phase : item)
+    : [...state.projectPhases, phase];
+  const existingIds = new Set(
+    state.projectMilestones
+      .filter((item) => item.phaseId === phase.id)
+      .map((item) => item.id),
+  );
+  const savedIds = new Set();
+  for (const item of milestones) {
+    const previous = state.projectMilestones.find(
+      (milestone) => milestone.id === item.id,
+    );
+    const milestone = createProjectMilestone(
+      {
+        title: item.title,
+        phaseId: phase.id,
+        targetDate: item.targetDate,
+        completionCriteria: item.completionCriteria,
+      },
+      projectId,
+      state.projectPhases,
+      previous,
+    );
+    if (!milestone) continue;
+    savedIds.add(milestone.id);
+    state.projectMilestones = previous
+      ? state.projectMilestones.map((entry) =>
+          entry.id === previous.id ? milestone : entry,
+        )
+      : [...state.projectMilestones, milestone];
+  }
+  state.projectMilestones = state.projectMilestones.filter(
+    (item) => !existingIds.has(item.id) || savedIds.has(item.id),
+  );
+  persistEvents();
+  elements.projectPhaseDialog.close();
+  render();
+}
+
+function openProjectMilestoneDialog(milestone = null) {
+  state.editingProjectMilestoneId = milestone?.id ?? null;
+  const phases = state.projectPhases.filter(
+    (item) => item.projectId === state.activeProjectId,
+  );
+  const options = [document.createElement("option")];
+  options[0].value = "";
+  options[0].textContent = "暂不归入阶段";
+  for (const phase of phases) {
+    const option = document.createElement("option");
+    option.value = phase.id;
+    option.textContent = phase.title;
+    option.selected =
+      phase.id ===
+      (milestone?.phaseId ??
+        currentProjectPhaseId(
+          state.activeProjectId,
+          state.projectPhases,
+          state.projectMilestones,
+        ) ??
+        phases[0]?.id);
+    options.push(option);
+  }
+  elements.projectMilestonePhase.replaceChildren(...options);
+  elements.projectMilestoneDialogTitle.textContent = milestone ? "编辑里程碑" : "新增里程碑";
+  elements.projectMilestoneTitle.value = milestone?.title ?? "";
+  elements.projectMilestoneTargetDate.value = milestone?.targetDate ?? todayISO();
+  elements.projectMilestoneCriteria.value = milestone?.completionCriteria ?? "";
+  elements.projectMilestoneDialog.showModal();
+}
+
+function saveProjectMilestone(event) {
+  event.preventDefault();
+  const existing = state.projectMilestones.find(
+    (item) => item.id === state.editingProjectMilestoneId,
+  );
+  const milestone = createProjectMilestone(
+    {
+      title: elements.projectMilestoneTitle.value,
+      phaseId: elements.projectMilestonePhase.value,
+      targetDate: elements.projectMilestoneTargetDate.value,
+      completionCriteria: elements.projectMilestoneCriteria.value,
+    },
+    state.activeProjectId,
+    state.projectPhases,
+    existing,
+  );
+  if (!milestone) {
+    showToast("请填写里程碑名称和目标日期");
+    return;
+  }
+  snapshotBefore(existing ? "修改项目里程碑前" : "新增项目里程碑前");
+  state.projectMilestones = existing
+    ? state.projectMilestones.map((item) => item.id === existing.id ? milestone : item)
+    : [...state.projectMilestones, milestone];
+  persistEvents();
+  elements.projectMilestoneDialog.close();
+  render();
+}
+
+function openProjectMemberDialog() {
+  const projectId = state.activeProjectId;
+  const year = state.projectYear;
+  const candidates = state.events.filter(
+    (activity) =>
+      activity.year === year &&
+      (!activity.projectId || activity.projectId === projectId),
+  );
+  const fragment = document.createDocumentFragment();
+  if (candidates.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "activity-list-empty";
+    empty.textContent = "当前年份没有可加入的活动。";
+    fragment.append(empty);
+  }
+  for (const activity of candidates) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = activity.id;
+    input.checked = activity.projectId === projectId;
+    const text = document.createElement("span");
+    text.textContent =
+      `${ACTIVITY_KIND_LABELS[activity.kind]} · ${activity.title}` +
+      (activity.archivedAt ? "（已归档）" : "");
+    label.append(input, text);
+    fragment.append(label);
+  }
+  elements.projectMemberOptions.replaceChildren(fragment);
+  elements.projectMemberDialog.showModal();
+}
+
+function saveProjectMembers() {
+  const projectId = state.activeProjectId;
+  if (!projectId) {
+    return;
+  }
+  const selected = new Set(
+    [...elements.projectMemberOptions.querySelectorAll("input:checked")].map(
+      (input) => input.value,
+    ),
+  );
+  snapshotBefore("调整长期项目成员前");
+  const now = new Date().toISOString();
+  state.events = state.events.map((activity) => {
+    if (
+      activity.year !== state.projectYear &&
+      activity.projectId !== projectId
+    ) {
+      return activity;
+    }
+    const selectedNow = selected.has(activity.id);
+    if (activity.projectId === projectId && !selectedNow) {
+      return { ...activity, projectId: null, updatedAt: now };
+    }
+    if (selectedNow && !activity.projectId) {
+      return { ...activity, projectId, updatedAt: now };
+    }
+    return activity;
+  });
+  persistEvents();
+  elements.projectMemberDialog.close();
+  render();
+  showToast("项目成员已更新");
+}
+
+function renderProjectWorkspace() {
+  elements.projectList.hidden = false;
+  if (
+    !state.projects.some((project) => project.id === state.activeProjectId)
+  ) {
+    state.activeProjectId = state.projects[0]?.id ?? null;
+  }
+  const fragment = document.createDocumentFragment();
+  if (state.projects.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "activity-list-empty";
+    empty.textContent = "还没有长期项目，可以从一次大型学习或计划开始。";
+    fragment.append(empty);
+  }
+  for (const project of state.projects) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "project-card-wrap";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "project-card";
+    const memberCount = state.events.filter(
+      (activity) => activity.projectId === project.id,
+    ).length;
+    const progressCount = state.projectUpdates.filter(
+      (item) => item.projectId === project.id,
+    ).length;
+    const focusMinutes = Math.floor(
+      projectFocusTotal(state.projectFocusRuns, project.id) / 60,
+    );
+    const title = document.createElement("strong");
+    title.textContent = project.title;
+    const meta = document.createElement("span");
+    meta.textContent =
+      `${project.status === "completed" ? "已完成" : "进行中"} · ` +
+      `${memberCount} 项活动 · ${progressCount} 条进展 · 专注 ${focusMinutes} 分钟`;
+    button.append(title, meta);
+    button.addEventListener("click", () => {
+      state.activeProjectId = project.id;
+      state.projectFilterId = project.id;
+      state.projectDetailOpen = true;
+      state.projectDetailTab = "plan";
+      state.view = "project";
+      state.projectYear = Number(todayISO().slice(0, 4));
+      render();
+    });
+    const manage = document.createElement("details");
+    manage.className = "project-card-menu";
+    const summary = document.createElement("summary");
+    summary.textContent = "⋯";
+    summary.setAttribute("aria-label", "项目操作");
+    const actions = document.createElement("div");
+    actions.className = "project-card-actions";
+    const editButton = document.createElement("button");
+    editButton.className = "text-button";
+    editButton.textContent = "编辑项目";
+    editButton.addEventListener("click", () => openProjectDialog(project));
+    const statusButton = document.createElement("button");
+    statusButton.className = "text-button";
+    statusButton.textContent =
+      project.status === "completed" ? "重新打开" : "完成并归档";
+    statusButton.addEventListener("click", () => toggleProjectStatus(project));
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "text-button danger-text";
+    deleteButton.textContent = "删除";
+    deleteButton.addEventListener("click", () => deleteProject(project));
+    actions.append(editButton, statusButton, deleteButton);
+    manage.append(summary, actions);
+    wrapper.append(button, manage);
+    fragment.append(wrapper);
+  }
+  elements.projectList.replaceChildren(fragment);
+  if (!state.projectDetailOpen) {
+    elements.projectDetail.hidden = true;
+    elements.projectDetail.replaceChildren();
+    return;
+  }
+  elements.projectList.hidden = true;
+
+  const project = state.projects.find(
+    (item) => item.id === state.activeProjectId,
+  );
+  elements.projectDetail.hidden = !project;
+  if (!project) {
+    elements.projectDetail.replaceChildren();
+    return;
+  }
+  const years = projectMemberYears(project.id);
+  if (!years.includes(state.projectYear)) {
+    state.projectYear = years[0];
+  }
+  const members = state.events
+    .filter(
+      (activity) =>
+        activity.projectId === project.id &&
+        activity.year === state.projectYear,
+    )
+    .sort(
+      (left, right) =>
+        ACTIVITY_KIND_LABELS[left.kind].localeCompare(
+          ACTIVITY_KIND_LABELS[right.kind],
+          "zh-CN",
+        ) || left.title.localeCompare(right.title, "zh-CN"),
+    );
+  const updates = state.projectUpdates
+    .filter((item) => item.projectId === project.id)
+    .sort((left, right) => right.date.localeCompare(left.date));
+  const detail = document.createDocumentFragment();
+  const header = document.createElement("div");
+  header.className = "project-detail-header";
+  const copy = document.createElement("div");
+  const heading = document.createElement("h3");
+  heading.textContent = project.title;
+  const description = document.createElement("p");
+  description.textContent = project.description || "暂无项目简介";
+  copy.append(heading, description);
+  const actions = document.createElement("div");
+  actions.className = "project-actions";
+  const edit = document.createElement("button");
+  edit.className = "text-button";
+  edit.textContent = "编辑";
+  edit.addEventListener("click", () => openProjectDialog(project));
+  const status = document.createElement("button");
+  status.className = "text-button";
+  status.textContent =
+    project.status === "completed" ? "重新打开" : "标记完成";
+  status.hidden = true;
+  status.addEventListener("click", () => {
+    const apply = () => {
+      snapshotBefore("修改项目状态前");
+      state.projects = state.projects.map((item) =>
+        item.id === project.id
+          ? {
+              ...item,
+              status:
+                item.status === "completed" ? "active" : "completed",
+              updatedAt: new Date().toISOString(),
+            }
+          : item,
+      );
+      persistEvents();
+      render();
+    };
+    const incomplete = state.projectMilestones.filter(
+      (item) => item.projectId === project.id && !item.completedAt,
+    );
+    if (project.status === "active" && incomplete.length > 0) {
+      openGenericConfirmation({
+        title: "仍有未完成里程碑",
+        message: `还有 ${incomplete.length} 项里程碑未完成。完成项目不会自动完成它们，确定继续吗？`,
+        confirmText: "仍然完成",
+        action: apply,
+      });
+    } else {
+      apply();
+    }
+  });
+  const remove = document.createElement("button");
+  remove.className = "text-button danger-text";
+  remove.textContent = "删除";
+  remove.hidden = true;
+  remove.addEventListener("click", () => {
+    openGenericConfirmation({
+      title: "删除长期项目？",
+      message:
+        "只会删除项目及其进展记录，关联活动会保留并变为未归属。",
+      confirmText: "确认删除",
+      danger: true,
+      action: () => {
+        snapshotBefore("删除长期项目前");
+        state.projects = state.projects.filter(
+          (item) => item.id !== project.id,
+        );
+        state.projectUpdates = state.projectUpdates.filter(
+          (item) => item.projectId !== project.id,
+        );
+        state.projectPhases = state.projectPhases.filter(
+          (item) => item.projectId !== project.id,
+        );
+        state.projectMilestones = state.projectMilestones.filter(
+          (item) => item.projectId !== project.id,
+        );
+        state.projectFocusRuns = state.projectFocusRuns.filter(
+          (item) => item.projectId !== project.id,
+        );
+        state.events = state.events.map((activity) =>
+          activity.projectId === project.id
+            ? { ...activity, projectId: null, projectPhaseId: null }
+            : activity,
+        );
+        state.focusFlows = state.focusFlows.map((flow) =>
+          flow.projectId === project.id
+            ? { ...flow, projectId: null, projectPhaseId: null }
+            : flow,
+        );
+        state.activeProjectId = state.projects[0]?.id ?? null;
+        persistEvents();
+        render();
+        showToast("项目已删除，活动已保留");
+      },
+    });
+  });
+  const addPhase = document.createElement("button");
+  addPhase.className = "text-button";
+  addPhase.textContent = "新增阶段";
+  addPhase.addEventListener("click", () => openProjectPhaseDialog());
+  actions.append(edit, addPhase, status, remove);
+  header.append(copy, actions);
+  detail.append(header);
+
+  const projectPhases = state.projectPhases
+    .filter((item) => item.projectId === project.id)
+    .sort((left, right) =>
+      (left.startDate ?? "9999-12-31").localeCompare(
+        right.startDate ?? "9999-12-31",
+      ) || left.order - right.order,
+    );
+  const projectMilestones = state.projectMilestones.filter(
+    (item) => item.projectId === project.id,
+  );
+  const currentPhase = currentProjectPhaseId(
+    project.id,
+    projectPhases,
+    projectMilestones,
+  );
+  const currentPhaseObject = projectPhases.find(
+    (item) => item.id === currentPhase,
+  );
+  const incompleteMilestones = projectMilestones
+    .filter(
+      (item) => item.phaseId === currentPhase && !item.completedAt,
+    )
+    .sort((left, right) => left.targetDate.localeCompare(right.targetDate));
+  const nextMilestone = incompleteMilestones[0] ?? null;
+  const focusMinutes = Math.floor(
+    projectFocusTotal(state.projectFocusRuns, project.id) / 60,
+  );
+  const overview = document.createElement("div");
+  overview.className = "project-overview-grid";
+  for (const [label, value] of [
+    [
+      "当前阶段",
+      currentPhaseObject
+        ? `${currentPhaseObject.title}${isPhaseOverdue(currentPhaseObject, projectMilestones) ? "（已逾期）" : ""}`
+        : "项目计划已完成",
+    ],
+    [
+      "下一里程碑",
+      nextMilestone
+        ? `${nextMilestone.title} · ${formatShortDate(nextMilestone.targetDate)}${isMilestoneOverdue(nextMilestone) ? "（已逾期）" : ""}`
+        : "尚未设定",
+    ],
+    ["项目专注", `${focusMinutes} 分钟`],
+  ]) {
+    const card = document.createElement("div");
+    const small = document.createElement("span");
+    small.textContent = label;
+    const strong = document.createElement("strong");
+    strong.textContent = value;
+    card.append(small, strong);
+    overview.append(card);
+  }
+  detail.append(overview);
+  const projectViews = document.createElement("div");
+  projectViews.className = "project-member-actions";
+  for (const [label, view] of [
+    ["今天", "day"],
+    ["本周", "week"],
+    ["本月", "month"],
+  ]) {
+    const button = document.createElement("button");
+    button.className = "secondary-button";
+    button.textContent = `项目${label}`;
+    button.addEventListener("click", () => {
+      state.projectFilterId = project.id;
+      setView(view);
+    });
+    projectViews.append(button);
+  }
+  detail.append(projectViews);
+
+  const planHeading = document.createElement("div");
+  planHeading.className = "section-heading";
+  const planTitle = document.createElement("h3");
+  planTitle.textContent = "计划时间线";
+  const currentLabel = document.createElement("span");
+  currentLabel.textContent =
+    projectPhases.find((item) => item.id === currentPhase)?.title ??
+    "持续行动";
+  planHeading.append(planTitle, currentLabel);
+  detail.append(planHeading);
+  const timeline = document.createElement("div");
+  timeline.className = "project-timeline";
+  if (projectPhases.length === 0) {
+    timeline.append(createListEmpty("先添加阶段，再为阶段设定里程碑"));
+  }
+  for (const [phaseIndex, phase] of projectPhases.entries()) {
+    const block = document.createElement("section");
+    block.className = "project-phase-card";
+    block.classList.toggle("is-current", phase.id === currentPhase);
+    const top = document.createElement("div");
+    top.className = "project-phase-head";
+    const title = document.createElement("div");
+    const strong = document.createElement("strong");
+    strong.textContent = phase.title;
+    const description = document.createElement("span");
+    const phaseItems = projectMilestones.filter(
+      (item) => item.phaseId === phase.id,
+    );
+    const phaseComplete =
+      phaseItems.length > 0 &&
+      phaseItems.every((item) => item.completedAt);
+    const phaseStatus = phaseComplete
+      ? `已完成于 ${formatShortDate(
+          [...phaseItems]
+            .sort((left, right) =>
+              right.completedAt.localeCompare(left.completedAt),
+            )[0].completedAt.slice(0, 10),
+        )}`
+      : isPhaseOverdue(phase, projectMilestones)
+        ? "已逾期"
+        : "进行中";
+    description.textContent =
+      `${phaseStatus} · ${phase.startDate ? `${formatShortDate(phase.startDate)} 至 ${formatShortDate(phase.endDate)}` : "起止日期未设置"} · ${phase.description || "无阶段说明"}`;
+    title.append(strong, description);
+    const controls = document.createElement("div");
+    const editPhase = document.createElement("button");
+    editPhase.className = "text-button";
+    editPhase.textContent = "编辑";
+    editPhase.addEventListener("click", () => openProjectPhaseDialog(phase));
+    const deletePhase = document.createElement("button");
+    deletePhase.className = "text-button danger-text";
+    deletePhase.textContent = "删除";
+    deletePhase.addEventListener("click", () => {
+      openGenericConfirmation({
+        title: "删除这个阶段？",
+        message: "阶段内活动不会删除，但会变为不指定阶段；已有里程碑会保留为未分阶段。",
+        confirmText: "确认删除",
+        danger: true,
+        action: () => {
+          snapshotBefore("删除项目阶段前");
+          state.projectPhases = state.projectPhases.filter(
+            (item) => item.id !== phase.id,
+          );
+          state.projectMilestones = state.projectMilestones.map((item) =>
+            item.phaseId === phase.id ? { ...item, phaseId: null } : item,
+          );
+          state.events = state.events.map((activity) =>
+            activity.projectPhaseId === phase.id
+              ? { ...activity, projectPhaseId: null }
+              : activity,
+          );
+          state.focusFlows = state.focusFlows.map((flow) =>
+            flow.projectPhaseId === phase.id
+              ? { ...flow, projectPhaseId: null }
+              : flow,
+          );
+          persistEvents();
+          render();
+        },
+      });
+    });
+    const moveUp = document.createElement("button");
+    moveUp.className = "text-button";
+    moveUp.textContent = "上移";
+    moveUp.disabled = phaseIndex === 0;
+    moveUp.addEventListener("click", () => {
+      const previous = projectPhases[phaseIndex - 1];
+      if (!previous) return;
+      snapshotBefore("调整阶段顺序前");
+      state.projectPhases = state.projectPhases.map((item) => {
+        if (item.id === phase.id) return { ...item, order: previous.order };
+        if (item.id === previous.id) return { ...item, order: phase.order };
+        return item;
+      });
+      persistEvents();
+      render();
+    });
+    controls.append(moveUp, editPhase, deletePhase);
+    top.append(title, controls);
+    block.append(top);
+    const phaseMilestones = projectMilestones
+      .filter((item) => item.phaseId === phase.id)
+      .sort((left, right) => left.targetDate.localeCompare(right.targetDate));
+    if (phaseMilestones.length === 0) {
+      block.append(createListEmpty("这个阶段还没有硬性里程碑"));
+    }
+    for (const milestone of phaseMilestones) {
+      const row = document.createElement("div");
+      row.className = "project-milestone-row";
+      row.classList.toggle("is-complete", Boolean(milestone.completedAt));
+      row.classList.toggle("is-overdue", isMilestoneOverdue(milestone));
+      const label = document.createElement("div");
+      const milestoneTitle = document.createElement("strong");
+      milestoneTitle.textContent = milestone.title;
+      const meta = document.createElement("span");
+      meta.textContent =
+        `${formatShortDate(milestone.targetDate)} · ` +
+        (milestone.completedAt
+          ? `已完成 ${formatShortDate(milestone.completedAt.slice(0, 10))}`
+          : isMilestoneOverdue(milestone)
+            ? "已逾期"
+            : "等待完成");
+      label.append(milestoneTitle, meta);
+      const milestoneActions = document.createElement("div");
+      const toggle = document.createElement("button");
+      toggle.className = "text-button";
+      toggle.textContent = milestone.completedAt ? "重新打开" : "标记完成";
+      toggle.addEventListener("click", () => {
+        snapshotBefore("修改里程碑状态前");
+        const now = new Date().toISOString();
+        state.projectMilestones = state.projectMilestones.map((item) =>
+          item.id === milestone.id
+            ? {
+                ...item,
+                completedAt: item.completedAt ? null : now,
+                updatedAt: now,
+              }
+            : item,
+        );
+        persistEvents();
+        render();
+      });
+      milestoneActions.append(toggle);
+      row.append(label, milestoneActions);
+      block.append(row);
+    }
+    timeline.append(block);
+  }
+  detail.append(timeline);
+
+  const projectFlows = state.focusFlows.filter(
+    (flow) => flow.projectId === project.id,
+  );
+  const flowHeading = document.createElement("div");
+  flowHeading.className = "section-heading";
+  const flowTitle = document.createElement("h3");
+  flowTitle.textContent = "项目周期专注";
+  const addFlow = document.createElement("button");
+  addFlow.className = "primary-button";
+  addFlow.textContent = "新建周期专注";
+  addFlow.addEventListener("click", () =>
+    openFocusFlowDialog(null, project.id),
+  );
+  flowHeading.append(flowTitle, addFlow);
+  detail.append(flowHeading);
+  const flowList = document.createElement("div");
+  flowList.className = "project-flow-list";
+  if (projectFlows.length === 0) {
+    flowList.append(createListEmpty("把单次专注组合成项目流程后即可从项目启动"));
+  }
+  for (const flow of projectFlows) {
+    const row = document.createElement("div");
+    row.className = "project-flow-row";
+    const text = document.createElement("span");
+    text.textContent = `${flow.title} · ${flow.steps.length} 步`;
+    const start = document.createElement("button");
+    start.className = "primary-button";
+    start.textContent = "开始";
+    start.addEventListener("click", () => startFocus(null, flow));
+    row.append(text, start);
+    flowList.append(row);
+  }
+  detail.append(flowList);
+
+  const memberHeading = document.createElement("div");
+  memberHeading.className = "section-heading";
+  const memberTitle = document.createElement("h3");
+  memberTitle.textContent = `${state.projectYear} 年活动`;
+  const yearSelect = document.createElement("select");
+  yearSelect.setAttribute("aria-label", "项目年份");
+  for (const year of years) {
+    const option = document.createElement("option");
+    option.value = String(year);
+    option.textContent = `${year} 年`;
+    option.selected = year === state.projectYear;
+    yearSelect.append(option);
+  }
+  yearSelect.addEventListener("change", () => {
+    state.projectYear = Number(yearSelect.value);
+    render();
+  });
+  memberHeading.append(memberTitle, yearSelect);
+  detail.append(memberHeading);
+  const memberActions = document.createElement("div");
+  memberActions.className = "project-member-actions";
+  const createMember = document.createElement("button");
+  createMember.className = "secondary-button";
+  createMember.textContent = "新建活动";
+  createMember.addEventListener("click", () =>
+    openAddDialog(todayISO(), project.id),
+  );
+  const linkMember = document.createElement("button");
+  linkMember.className = "secondary-button";
+  linkMember.textContent = "加入已有活动";
+  linkMember.addEventListener("click", openProjectMemberDialog);
+  memberActions.append(createMember, linkMember);
+  detail.append(memberActions);
+  const memberList = document.createElement("div");
+  memberList.className = "project-members";
+  if (members.length === 0) {
+    memberList.append(createListEmpty("这一年份还没有项目活动"));
+  }
+  for (const activity of members) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "project-member-row";
+    const phase = state.projectPhases.find(
+      (item) => item.id === activity.projectPhaseId,
+    );
+    row.textContent =
+      `${ACTIVITY_KIND_LABELS[activity.kind]} · ${activity.title}` +
+      (phase ? ` · ${phase.title}` : "") +
+      (activity.archivedAt ? "（已归档）" : "");
+    row.addEventListener("click", () => {
+      if (activity.kind === "todo") {
+        openTodoEditDialog(activity);
+      } else if (activity.kind === "checkin") {
+        openCheckinEditDialog(activity);
+      } else {
+        openEditDialog(activity, activity.date);
+      }
+    });
+    memberList.append(row);
+  }
+  detail.append(memberList);
+  const skippedRows = members.flatMap((activity) =>
+    activity.kind === "schedule"
+      ? (activity.skippedOccurrences ?? []).map((item) => ({
+          activity,
+          occurrenceDate: item.occurrenceDate,
+        }))
+      : [],
+  );
+  if (skippedRows.length > 0) {
+    const skippedHeading = document.createElement("div");
+    skippedHeading.className = "section-heading";
+    const skippedTitle = document.createElement("h4");
+    skippedTitle.textContent = "已跳过的发生";
+    skippedHeading.append(skippedTitle);
+    detail.append(skippedHeading);
+    const skippedList = document.createElement("div");
+    skippedList.className = "project-members";
+    for (const item of skippedRows) {
+      const row = document.createElement("div");
+      row.className = "project-member-row";
+      const text = document.createElement("span");
+      text.textContent = `${formatShortDate(item.occurrenceDate)} · ${item.activity.title}`;
+      const restore = document.createElement("button");
+      restore.className = "text-button";
+      restore.textContent = "恢复本次";
+      restore.addEventListener("click", () => {
+        snapshotBefore("恢复已跳过发生前");
+        state.events = restoreSkippedOccurrence(
+          state.events,
+          item.activity.id,
+          item.occurrenceDate,
+        );
+        persistEvents();
+        render();
+      });
+      row.append(text, restore);
+      skippedList.append(row);
+    }
+    detail.append(skippedList);
+  }
+
+  const progressHeading = document.createElement("div");
+  progressHeading.className = "section-heading";
+  const progressTitle = document.createElement("h3");
+  progressTitle.textContent = "项目进展";
+  const addProgress = document.createElement("button");
+  addProgress.className = "primary-button";
+  addProgress.textContent = "记录进展";
+  addProgress.addEventListener("click", () => openProjectUpdateDialog());
+  progressHeading.append(progressTitle, addProgress);
+  detail.append(progressHeading);
+  const progressList = document.createElement("div");
+  progressList.className = "project-updates";
+  if (updates.length === 0) {
+    progressList.append(createListEmpty("有重要进展时再来记一笔"));
+  }
+  for (const item of updates) {
+    const article = document.createElement("article");
+    article.className = "project-update-card";
+    const top = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent =
+      `${formatShortDate(item.date)}${item.title ? ` · ${item.title}` : ""}`;
+    const controls = document.createElement("div");
+    const editUpdate = document.createElement("button");
+    editUpdate.className = "text-button";
+    editUpdate.textContent = "编辑";
+    editUpdate.addEventListener("click", () =>
+      openProjectUpdateDialog(item),
+    );
+    const deleteUpdate = document.createElement("button");
+    deleteUpdate.className = "text-button danger-text";
+    deleteUpdate.textContent = "删除";
+    deleteUpdate.addEventListener("click", () => {
+      openGenericConfirmation({
+        title: "删除这条进展？",
+        message: "删除后无法从应用中恢复。",
+        confirmText: "确认删除",
+        danger: true,
+        action: () => {
+          snapshotBefore("删除项目进展前");
+          state.projectUpdates = state.projectUpdates.filter(
+            (entry) => entry.id !== item.id,
+          );
+          persistEvents();
+          render();
+          showToast("进展已删除");
+        },
+      });
+    });
+    controls.append(editUpdate, deleteUpdate);
+    top.append(title, controls);
+    if (item.autoSummary) {
+      const digest = document.createElement("p");
+      digest.className = "project-update-digest";
+      digest.textContent = `自动摘要：${projectSummaryText(item.autoSummary)}`;
+      article.append(digest);
+    }
+    for (const [label, value] of [
+      ["总结", item.summary ?? item.content],
+      ["感想", item.reflection],
+      ["下一阶段", item.nextSteps],
+    ]) {
+      if (!value) continue;
+      const content = document.createElement("p");
+      content.textContent = `${label}：${value}`;
+      article.append(content);
+    }
+    progressList.append(article);
+  }
+  detail.append(progressList);
+  const children = [...detail.children];
+  const activityStart = children.indexOf(memberHeading);
+  const progressStart = children.indexOf(progressHeading);
+  const planStart = children.indexOf(projectViews);
+  const activeTab = state.projectDetailTab;
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index];
+    if (child === header) {
+      child.hidden = true;
+    } else if (child === overview) {
+      child.hidden = activeTab !== "plan";
+    } else if (index >= progressStart) {
+      child.hidden = activeTab !== "progress";
+    } else if (index >= activityStart) {
+      child.hidden = activeTab !== "activities";
+    } else if (index >= planStart) {
+      child.hidden = activeTab !== "plan";
+    }
+  }
+  projectViews.hidden = true;
+  planHeading.append(addPhase);
+  addPhase.hidden = activeTab !== "plan";
+  elements.projectDetail.replaceChildren(detail);
+}
+
 function renderActivities(window) {
+  elements.activitySearch.closest(".activity-search").hidden = false;
+  elements.activityToolbar.hidden = false;
+  elements.bulkSelectionBar.hidden = !state.selectionMode;
+  elements.activitySections.hidden = false;
   const today = todayISO();
   const query = state.activityQuery.trim().toLocaleLowerCase("zh-CN");
   const categoryId = state.activityCategoryFilter;
@@ -4972,6 +6557,41 @@ function renderCategoryOptions() {
   }
 }
 
+function renderProjectOptions(selectedId = "", selectedPhaseId = "") {
+  const options = [document.createElement("option")];
+  options[0].value = "";
+  options[0].textContent = "不属于长期项目";
+  for (const project of state.projects) {
+    const option = document.createElement("option");
+    option.value = project.id;
+    option.textContent =
+      project.status === "completed"
+        ? `${project.title}（已完成）`
+        : project.title;
+    option.selected = project.id === selectedId;
+    options.push(option);
+  }
+  elements.activityProject.replaceChildren(...options);
+  elements.activityProject.value = state.projects.some(
+    (project) => project.id === selectedId,
+  )
+    ? selectedId
+    : "";
+  const phaseOptions = [document.createElement("option")];
+  phaseOptions[0].value = "";
+  phaseOptions[0].textContent = "不指定阶段";
+  for (const phase of state.projectPhases.filter(
+    (item) => item.projectId === elements.activityProject.value,
+  )) {
+    const option = document.createElement("option");
+    option.value = phase.id;
+    option.textContent = phase.title;
+    option.selected = phase.id === selectedPhaseId;
+    phaseOptions.push(option);
+  }
+  elements.activityProjectPhase.replaceChildren(...phaseOptions);
+}
+
 async function handleReviewReminderToggle() {
   if (!nativeApp) {
     return;
@@ -5064,22 +6684,40 @@ async function exportReviewArchive() {
   ];
   const filename =
     years.length === 1
-      ? `daily-route-review-${years[0]}.md`
-      : `daily-route-review-${years[0]}-${years.at(-1)}.md`;
-  const contents = buildReviewMarkdown(entries);
+      ? `daily-route-review-${years[0]}.xlsx`
+      : `daily-route-review-${years[0]}-${years.at(-1)}.xlsx`;
+  const startDate = `${years[0]}-01-01`;
+  const endDate = `${years.at(-1)}-12-31`;
+  const options = {
+    startDate,
+    endDate,
+    title: "Daily Route 跨年回顾",
+    projects: state.projects,
+    projectUpdates: state.projectUpdates,
+    projectPhases: state.projectPhases,
+    projectMilestones: state.projectMilestones,
+    projectFocusRuns: state.projectFocusRuns,
+  };
+  const bytes = createXlsx(
+    buildReviewWorkbook(entries, options).sheets,
+  );
   elements.exportReviewArchiveButton.disabled = true;
   try {
     if (nativeApp) {
-      const shared = await shareNativeTextFile(filename, contents, {
-        title: "Daily Route 回顾册",
-        text: "Daily Route 回顾册",
-        dialogTitle: "导出回顾册",
+      const shared = await shareNativeBinaryFile(filename, bytes, {
+        title: "Daily Route 跨年回顾",
+        text: "Daily Route 跨年回顾",
+        dialogTitle: "导出跨年回顾",
       });
       if (!shared) {
         throw new Error("当前设备无法打开系统分享面板");
       }
     } else {
-      downloadTextFile(filename, contents, "text/markdown;charset=utf-8");
+      downloadBytesFile(
+        filename,
+        bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
     }
     state.pendingReviewArchiveMode = "export";
     elements.reviewArchiveConfirmMessage.textContent =
@@ -5226,7 +6864,11 @@ function updateCheckinReminderUi() {
   );
 }
 
-function populateFormCategories(selectedId = null) {
+function populateFormCategories(
+  selectedId = null,
+  projectId = null,
+  projectPhaseId = null,
+) {
   const options = [document.createElement("option")];
   options[0].value = "";
   options[0].textContent = "未分类";
@@ -5239,6 +6881,7 @@ function populateFormCategories(selectedId = null) {
   }
   elements.activityCategory.replaceChildren(...options);
   elements.activityCategory.value = selectedId ?? "";
+  renderProjectOptions(projectId, projectPhaseId);
 }
 
 function readDraftForm(kind) {
@@ -5246,12 +6889,19 @@ function readDraftForm(kind) {
     kind,
     title: elements.eventName.value,
     categoryId: elements.activityCategory.value,
+    projectId: elements.activityProject.value,
     date: elements.eventDate.value,
     startTime: elements.startTime.value,
     endTime: elements.endTime.value,
     repeatMode: currentRepeatMode(),
     repeatEvery: elements.repeatEvery.value,
     repeatCount: elements.repeatCount.value,
+    scheduleRepeatType: currentScheduleRepeatType(),
+    weeklyDays: [...elements.weeklyDayInputs]
+      .filter((input) => input.checked)
+      .map((input) => Number(input.value)),
+    repeatEveryWeeks: elements.repeatEveryWeeks.value,
+    repeatEndDate: elements.repeatEndDate.value,
     reminderMode: currentReminderMode(),
     reminderMinutesBefore: elements.reminderMinutesBefore.value,
     deadlineDate: elements.todoDeadlineDate.value,
@@ -5330,12 +6980,23 @@ function applyDraftToForm(draft) {
   )
     ? draft.categoryId
     : "";
+  elements.activityProject.value = state.projects.some(
+    (project) => project.id === draft.projectId,
+  )
+    ? draft.projectId
+    : "";
   elements.eventDate.value =
     draft.date >= window.startDate ? draft.date : todayISO();
   elements.startTime.value = draft.startTime;
   elements.endTime.value = draft.endTime;
   elements.repeatEvery.value = draft.repeatEvery || "1";
   elements.repeatCount.value = draft.repeatCount || "1";
+  elements.scheduleRepeatType.value = draft.scheduleRepeatType || "days";
+  for (const input of elements.weeklyDayInputs) {
+    input.checked = draft.weeklyDays?.includes(Number(input.value));
+  }
+  elements.repeatEveryWeeks.value = draft.repeatEveryWeeks || "1";
+  elements.repeatEndDate.value = draft.repeatEndDate || draft.date;
   elements.reminderMinutesBefore.value =
     draft.reminderMinutesBefore || "5";
   elements.todoDeadlineDate.value =
@@ -5361,6 +7022,7 @@ function clearNewActivityFields() {
   const defaults = defaultTimes(todayISO());
   elements.eventName.value = "";
   elements.activityCategory.value = "";
+  elements.activityProject.value = "";
   elements.eventDate.value = todayISO();
   elements.todoDeadlineDate.value = todayISO();
   elements.todoDeadlineTime.value = "18:00";
@@ -5368,6 +7030,10 @@ function clearNewActivityFields() {
   elements.endTime.value = defaults.endTime;
   elements.repeatEvery.value = "1";
   elements.repeatCount.value = "1";
+  elements.scheduleRepeatType.value = "days";
+  for (const input of elements.weeklyDayInputs) input.checked = false;
+  elements.repeatEveryWeeks.value = "1";
+  elements.repeatEndDate.value = "";
   elements.reminderMinutesBefore.value = "5";
   elements.todoReminderDaysBefore.value = "0";
   elements.checkinReminderTime.value = DEFAULT_CHECKIN_REMINDER_TIME;
@@ -5394,6 +7060,7 @@ function updateActivityFormUi() {
   elements.repeatModeField.hidden = !schedule;
   elements.repeatEveryField.hidden = !schedule;
   elements.repeatCountField.hidden = !schedule || currentRepeatMode() === "infinite";
+  elements.scheduleRepeatTypeField.hidden = !schedule || editing && currentEditScope() === "single";
   elements.reminderField.hidden = !nativeApp || !schedule;
   elements.todoDeadlineDateField.hidden = !todo;
   elements.todoDeadlineTimeField.hidden = !todo;
@@ -5409,15 +7076,27 @@ function updateActivityFormUi() {
   elements.archiveEventButton.textContent =
     todo || checkin ? "完成并归档" : "归档活动";
   elements.deleteEventButton.hidden = !editing;
+  elements.skipOccurrenceButton.hidden =
+    !editing || archived || !schedule;
   if (!editing || !schedule) {
     elements.activityCategory.disabled = false;
+    elements.activityProject.disabled = false;
+    elements.activityProjectPhase.disabled = false;
   }
   if (schedule && editing) {
     updateEditScopeUi();
   }
+  if (schedule && (!editing || currentEditScope() !== "single")) {
+    updateScheduleRepeatUi();
+  }
 }
 
-function openAddDialog(date = state.selectedDate) {
+function openAddDialog(date = state.selectedDate, projectId = null) {
+  projectId =
+    projectId ||
+    state.projectFilterId ||
+    (state.projectDetailOpen ? state.activeProjectId : null) ||
+    null;
   const window = getScheduleWindow();
   if (date < window.startDate || date > window.endDate) {
     date = window.startDate;
@@ -5427,6 +7106,9 @@ function openAddDialog(date = state.selectedDate) {
   }
 
   const defaults = defaultTimes(date);
+  state.batchFormContext = false;
+  elements.batchFormRepeatNote.hidden = true;
+  elements.repeatCount.disabled = false;
   const recent = mostRecentDraft(state.activityDrafts);
   const initialKind = recent?.kind ?? "schedule";
   const restored = Boolean(state.restoringActivityId);
@@ -5437,7 +7119,6 @@ function openAddDialog(date = state.selectedDate) {
   if (restored) {
     state.archiveMode = false;
   }
-  state.confirmedOverrideDiscard = false;
   elements.eventForm.reset();
   elements.eventDialogKicker.textContent = "新活动";
   elements.eventDialogTitle.textContent = "添加活动";
@@ -5453,6 +7134,10 @@ function openAddDialog(date = state.selectedDate) {
   elements.endTime.value = defaults.endTime;
   elements.repeatEvery.value = "1";
   elements.repeatCount.value = "1";
+  elements.scheduleRepeatType.value = "days";
+  for (const input of elements.weeklyDayInputs) input.checked = false;
+  elements.repeatEveryWeeks.value = "1";
+  elements.repeatEndDate.value = elements.eventDate.value;
   elements.reminderMinutesBefore.value = "5";
   elements.todoReminderDaysBefore.value = "0";
   elements.checkinReminderTime.value = DEFAULT_CHECKIN_REMINDER_TIME;
@@ -5461,6 +7146,7 @@ function openAddDialog(date = state.selectedDate) {
   setRepeatMode("limited");
   setTodoReminderMode("none");
   setCheckinReminderMode("none");
+  populateFormCategories(null, projectId);
   setActivityKind(initialKind);
   updateReminderUi();
   elements.formError.hidden = true;
@@ -5470,8 +7156,545 @@ function openAddDialog(date = state.selectedDate) {
     elements.eventDraftStatus.hidden = true;
     elements.discardDraftButton.hidden = true;
   }
+  if (projectId) {
+    renderProjectOptions(projectId);
+  }
   elements.eventDialog.showModal();
   requestAnimationFrame(() => elements.eventName.focus());
+}
+
+function slotTimeLabel(slot) {
+  const minutes = slot * 30;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function openBatchSchedule(mode = "day") {
+  state.batchSchedule = true;
+  state.batchMode = mode;
+  state.batchAnchor = null;
+  state.batchSelection = null;
+  state.batchPending = [];
+  if (!elements.batchViewStart.options.length) {
+    fillSlotSelect(elements.batchViewStart);
+    fillSlotSelect(elements.batchViewEnd, { includeEnd: true });
+    state.batchViewStart = 0;
+    state.batchViewEnd = 48;
+  }
+  state.batchReturnView = state.view;
+  state.batchDate = state.projectFilterId ? todayISO() : state.selectedDate;
+  const yearStart = `${todayISO().slice(0, 4)}-01-01`;
+  const proposedWeek = startOfWeek(state.batchDate);
+  state.batchWeek =
+    proposedWeek < yearStart ? addDays(proposedWeek, 7) : proposedWeek;
+  elements.addMenuDialog.close();
+  elements.batchDate.value = state.batchDate;
+  elements.batchWeek.value = state.batchWeek;
+  elements.batchRepeatEndDate.value = getScheduleWindow().endDate;
+  renderBatchSchedule();
+  elements.batchScheduleDialog.showModal();
+}
+
+function closeBatchSchedule() {
+  if (state.batchPending.length > 0) {
+    openGenericConfirmation({
+      title: "放弃尚未加入的活动？",
+      message: `当前有 ${state.batchPending.length} 项暂存活动尚未加入正式计划。`,
+      confirmText: "放弃并关闭",
+      danger: true,
+      action: () => {
+        state.batchPending = [];
+        state.batchSchedule = false;
+        state.batchFormContext = false;
+        state.batchAnchor = null;
+        state.batchSelection = null;
+        elements.batchScheduleDialog.close();
+        render();
+      },
+    });
+    return;
+  }
+  state.batchSchedule = false;
+  state.batchFormContext = false;
+  state.batchAnchor = null;
+  state.batchSelection = null;
+  state.batchPanelPosition = null;
+  elements.batchScheduleDialog.close();
+  render();
+}
+
+function renderBatchScheduleLegacy() {
+  const weekly = state.batchMode === "week";
+  elements.batchModeKicker.textContent = weekly ? "每周批量安排" : "每天时间格";
+  elements.batchScheduleTitle.textContent = weekly
+    ? `星期 ${formatShortDate(state.batchWeek)} 所在周`
+    : formatDayTitle(state.batchDate);
+  elements.batchDayModeButton.classList.toggle("is-active", !weekly);
+  elements.batchWeekModeButton.classList.toggle("is-active", weekly);
+  elements.batchDateField.hidden = weekly;
+  elements.batchWeekField.hidden = !weekly;
+  elements.batchRepeatField.hidden = !weekly;
+  elements.batchWeek.classList.toggle("is-active", weekly);
+  elements.batchDayModeButton.classList.toggle("is-active", !weekly);
+  elements.batchDate.value = state.batchDate;
+  elements.batchWeek.value = startOfWeek(state.batchWeek);
+  const repeatMode = elements.batchRepeatMode.value;
+  elements.batchWeeksField.hidden = !weekly || repeatMode === "once";
+  elements.batchEndDateField.hidden = !weekly || repeatMode === "once";
+  elements.batchScheduleHint.textContent =
+    "点选时间格的对角两个格子，可选择一个连续时间段；每周模式会同时选择中间的星期列。";
+
+  const grid = document.createDocumentFragment();
+  const dates = weekly
+    ? Array.from({ length: 7 }, (_, index) => addDays(state.batchWeek, index))
+    : [state.batchDate];
+  const header = document.createElement("div");
+  header.className = `batch-grid-header ${weekly ? "is-week" : ""}`;
+  const spacer = document.createElement("span");
+  header.append(spacer);
+  for (const date of dates) {
+    const label = document.createElement("strong");
+    const weekday = ["一", "二", "三", "四", "五", "六", "日"][mondayBasedWeekday(date)];
+    label.textContent = weekly ? `周${weekday} ${date.slice(5)}` : formatShortDate(date);
+    header.append(label);
+  }
+  grid.append(header);
+  for (let slot = 0; slot < 48; slot += 1) {
+    const row = document.createElement("div");
+    row.className = `batch-grid-row ${weekly ? "is-week" : ""}`;
+    const time = document.createElement("span");
+    time.className = "batch-slot-label";
+    time.textContent = slotTimeLabel(slot);
+    row.append(time);
+    for (const [dayIndex, date] of dates.entries()) {
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "batch-slot-cell";
+      const existing = occurrencesOnDate(scopedEvents(), date).find(
+        (item) =>
+          timeToMinutes(item.series.startTime) <= slot * 30 &&
+          timeToMinutes(item.series.endTime) > slot * 30,
+      );
+      if (state.batchAnchor) {
+        const day = weekly ? dayIndex : 0;
+        const startDay = state.batchAnchor.day;
+        const endDay = day;
+        const startSlot = Math.min(state.batchAnchor.slot, slot);
+        const endSlot = Math.max(state.batchAnchor.slot, slot);
+        cell.classList.toggle(
+          "is-selected",
+          day >= Math.min(startDay, endDay) &&
+            day <= Math.max(startDay, endDay) &&
+            slot >= startSlot &&
+            slot <= endSlot,
+        );
+      }
+      if (existing) {
+        cell.classList.add("is-occupied");
+        cell.title = `${existing.series.title} ${existing.series.startTime}–${existing.series.endTime}`;
+      }
+      cell.addEventListener("click", () => {
+        if (existing) {
+          elements.batchScheduleDialog.close();
+          openEditDialog(
+            existing.originalSeries,
+            existing.originalDate,
+            { preferFuture: false },
+          );
+          return;
+        }
+        if (!state.batchAnchor) {
+          state.batchAnchor = { day: weekly ? dayIndex : 0, slot };
+          renderBatchSchedule();
+          return;
+        }
+        const first = state.batchAnchor;
+        const startDay = Math.min(first.day, weekly ? dayIndex : 0);
+        const endDay = Math.max(first.day, weekly ? dayIndex : 0);
+        const startSlot = Math.min(first.slot, slot);
+        const endSlot = Math.max(first.slot, slot) + 1;
+        state.batchAnchor = null;
+        elements.batchScheduleDialog.close();
+        const selectedDate = weekly
+          ? addDays(state.batchWeek, startDay)
+          : state.batchDate;
+        openAddDialog(selectedDate, state.projectFilterId);
+        setActivityKind("schedule");
+        elements.startTime.value = slotTimeLabel(startSlot);
+        elements.endTime.value =
+          endSlot === 48 ? "23:59" : slotTimeLabel(endSlot);
+        if (weekly) {
+          elements.scheduleRepeatType.value = "weekly";
+          for (const input of elements.weeklyDayInputs) {
+            const day = Number(input.value);
+            input.checked = day >= startDay && day <= endDay;
+          }
+          elements.repeatEveryWeeks.value =
+            elements.batchRepeatMode.value === "weeks"
+              ? elements.batchEveryWeeks.value
+              : "1";
+          elements.repeatEndDate.value =
+            elements.batchRepeatMode.value === "once"
+              ? addDays(state.batchWeek, 6)
+              : elements.batchRepeatEndDate.value;
+        } else {
+          elements.scheduleRepeatType.value = "days";
+          elements.repeatCount.value = "1";
+          setRepeatMode("limited");
+        }
+        updateScheduleRepeatUi();
+      });
+      row.append(cell);
+    }
+    grid.append(row);
+  }
+  elements.batchScheduleGrid.replaceChildren(grid);
+}
+
+function fillSlotSelect(select, { includeEnd = false } = {}) {
+  const options = [];
+  for (let slot = 0; slot <= (includeEnd ? 48 : 47); slot += 1) {
+    const option = document.createElement("option");
+    option.value = String(slot);
+    option.textContent = slot === 48 ? "24:00" : slotTimeLabel(slot);
+    options.push(option);
+  }
+  select.replaceChildren(...options);
+}
+
+function configureBatchRepeatOptions(weekly) {
+  const choices = weekly
+    ? [["once", "只安排本周"], ["weekly", "每周重复"], ["weeks", "每隔 N 周"]]
+    : [["once", "只安排当天"], ["daily", "每天重复"], ["days", "每隔 N 天"]];
+  const current =
+    choices.some(([value]) => value === elements.batchRepeatMode.value)
+      ? elements.batchRepeatMode.value
+      : "once";
+  elements.batchRepeatMode.replaceChildren(
+    ...choices.map(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }),
+  );
+  elements.batchRepeatMode.value = current;
+}
+
+function batchDates() {
+  return state.batchMode === "week"
+    ? Array.from({ length: 7 }, (_, index) => addDays(state.batchWeek, index))
+    : [state.batchDate];
+}
+
+function batchCellOccupied(dayIndex, slot) {
+  const date = batchDates()[dayIndex];
+  return occurrencesOnDate(scopedEvents(), date).some(
+    (item) =>
+      timeToMinutes(item.series.startTime) <= slot * 30 &&
+      timeToMinutes(item.series.endTime) > slot * 30,
+  );
+}
+
+function batchSelectionHasConflict(selection) {
+  if (!selection) return false;
+  for (let day = selection.startDay; day <= selection.endDay; day += 1) {
+    for (let slot = selection.startSlot; slot < selection.endSlot; slot += 1) {
+      if (batchCellOccupied(day, slot)) return true;
+    }
+  }
+  return false;
+}
+
+function selectionInCell(selection, day, slot) {
+  return Boolean(
+    selection &&
+      day >= selection.startDay &&
+      day <= selection.endDay &&
+      slot >= selection.startSlot &&
+      slot < selection.endSlot,
+  );
+}
+
+function batchSelectionLabel() {
+  const selection = state.batchSelection;
+  if (!selection) return "";
+  const time = `${slotTimeLabel(selection.startSlot)}–${slotTimeLabel(selection.endSlot)}`;
+  if (state.batchMode !== "week") {
+    return `${formatDayTitle(state.batchDate)} · ${time}`;
+  }
+  const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
+  const days =
+    selection.startDay === selection.endDay
+      ? `周${weekdays[selection.startDay]}`
+      : `周一至周${weekdays[selection.endDay]}`;
+  return `${days} · ${time}`;
+}
+
+function setBatchSelection(selection, message = null) {
+  if (selection && batchSelectionHasConflict(selection)) {
+    showToast(message || "选中区域占用了已有活动，请缩小范围");
+    return false;
+  }
+  state.batchSelection = selection;
+  renderBatchSchedule();
+  return true;
+}
+
+function renderBatchSchedule() {
+  const weekly = state.batchMode === "week";
+  configureBatchRepeatOptions(weekly);
+  elements.batchModeKicker.textContent = weekly ? "每周批量安排" : "每天时间格";
+  elements.batchScheduleTitle.textContent = weekly
+    ? `星期 ${formatShortDate(state.batchWeek)} 所在周`
+    : formatDayTitle(state.batchDate);
+  elements.batchDayModeButton.classList.toggle("is-active", !weekly);
+  elements.batchWeekModeButton.classList.toggle("is-active", weekly);
+  elements.batchDateField.hidden = weekly;
+  elements.batchWeekField.hidden = !weekly;
+  elements.batchRepeatField.hidden = false;
+  const repeatMode = elements.batchRepeatMode.value;
+  elements.batchWeeksField.hidden = repeatMode === "once";
+  elements.batchWeeksField.querySelector("span:first-child").textContent =
+    weekly ? "间隔周数" : "间隔天数";
+  elements.batchEveryWeeks.max = weekly ? "4" : "14";
+  elements.batchEndDateField.hidden = repeatMode === "once";
+  elements.batchSelectionBar.hidden =
+    !state.batchSelection && state.batchPending.length === 0;
+  if (state.batchPanelPosition && !elements.batchSelectionBar.hidden) {
+    elements.batchSelectionBar.style.left = `${state.batchPanelPosition.left}px`;
+    elements.batchSelectionBar.style.top = `${state.batchPanelPosition.top}px`;
+    elements.batchSelectionBar.style.right = "auto";
+    elements.batchSelectionBar.style.bottom = "auto";
+  }
+  elements.batchSelectionSummary.textContent = state.batchSelection
+    ? batchSelectionLabel()
+    : "";
+  elements.batchPendingSummary.textContent =
+    state.batchPending.length > 0
+      ? `已暂存 ${state.batchPending.length} 项，尚未加入正式活动`
+      : "请确认当前矩形";
+  elements.batchSelectionResetButton.hidden = !state.batchSelection;
+  elements.batchSelectionConfirmButton.hidden = !state.batchSelection;
+  elements.batchCommitButton.hidden = state.batchPending.length === 0;
+  elements.batchCommitButton.textContent =
+    `确认加入正式活动（${state.batchPending.length}）`;
+  if (elements.batchFloatingRepeat.childElementCount === 0) {
+    elements.batchFloatingRepeat.append(
+      elements.batchRepeatField,
+      elements.batchWeeksField,
+      elements.batchEndDateField,
+    );
+  }
+  elements.batchScheduleHint.textContent = state.batchSelection
+    ? "连续矩形已确定。可重新选择，或确认并填写活动。"
+    : state.batchAnchor
+      ? "请选择结束位置，形成连续矩形。"
+      : "第一步点选起点；第二步点选结束位置；调整满意后再填写活动。";
+
+  elements.batchViewStart.value = String(state.batchViewStart);
+  elements.batchViewEnd.value = String(state.batchViewEnd);
+  const dates = batchDates();
+  const grid = document.createDocumentFragment();
+  const header = document.createElement("div");
+  header.className = `batch-grid-header ${weekly ? "is-week" : ""}`;
+  const spacer = document.createElement("span");
+  spacer.textContent = "时间";
+  header.append(spacer);
+  for (const date of dates) {
+    const label = document.createElement("strong");
+    const weekday = ["一", "二", "三", "四", "五", "六", "日"][mondayBasedWeekday(date)];
+    label.textContent = weekly ? `周${weekday} ${date.slice(5)}` : formatShortDate(date);
+    header.append(label);
+  }
+  grid.append(header);
+  for (let slot = state.batchViewStart; slot < state.batchViewEnd; slot += 1) {
+    const row = document.createElement("div");
+    row.className = `batch-grid-row ${weekly ? "is-week" : ""}`;
+    const time = document.createElement("span");
+    time.className = "batch-slot-label";
+    time.textContent = slotTimeLabel(slot);
+    row.append(time);
+    for (const [dayIndex, date] of dates.entries()) {
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "batch-slot-cell";
+      cell.dataset.day = String(dayIndex);
+      cell.dataset.slot = String(slot);
+      const occupied = batchCellOccupied(dayIndex, slot);
+      cell.classList.toggle("is-occupied", occupied);
+      cell.classList.toggle(
+        "is-anchor",
+        state.batchAnchor?.day === dayIndex && state.batchAnchor?.slot === slot,
+      );
+      cell.classList.toggle(
+        "is-selected",
+        selectionInCell(state.batchSelection, dayIndex, slot),
+      );
+      const selection = state.batchSelection;
+      cell.classList.toggle(
+        "is-selection-edge",
+        Boolean(
+          selection &&
+            selectionInCell(selection, dayIndex, slot) &&
+            (dayIndex === selection.startDay ||
+              dayIndex === selection.endDay ||
+              slot === selection.startSlot ||
+              slot === selection.endSlot - 1),
+        ),
+      );
+      if (occupied) {
+        const existing = occurrencesOnDate(scopedEvents(), date).find(
+          (item) =>
+            timeToMinutes(item.series.startTime) <= slot * 30 &&
+            timeToMinutes(item.series.endTime) > slot * 30,
+        );
+        cell.textContent = existing?.series.title ?? "";
+        cell.title = `${cell.textContent} ${existing?.series.startTime ?? ""}–${existing?.series.endTime ?? ""}`;
+      }
+      cell.addEventListener("click", () => {
+        if (occupied) {
+          if (!state.batchSelection) {
+            elements.batchScheduleDialog.close();
+            const existing = occurrencesOnDate(scopedEvents(), date).find(
+              (item) =>
+                timeToMinutes(item.series.startTime) <= slot * 30 &&
+                timeToMinutes(item.series.endTime) > slot * 30,
+            );
+            openEditDialog(existing.originalSeries, existing.originalDate, {
+              preferFuture: false,
+            });
+          } else {
+            showToast("调整阶段不能选择已有活动格");
+          }
+          return;
+        }
+        if (state.batchSelection) {
+          showToast("请选择“重新选择”或“确认并填写活动”");
+          return;
+        }
+        if (!state.batchAnchor) {
+          state.batchAnchor = { day: dayIndex, slot };
+          renderBatchSchedule();
+          return;
+        }
+        const anchor = state.batchAnchor;
+        const selection = {
+          startDay: Math.min(anchor.day, dayIndex),
+          endDay: Math.max(anchor.day, dayIndex),
+          startSlot: Math.min(anchor.slot, slot),
+          endSlot: Math.max(anchor.slot, slot) + 1,
+        };
+        if (!batchSelectionHasConflict(selection)) {
+          state.batchAnchor = null;
+          state.batchSelection = selection;
+        } else {
+          showToast("两点之间包含已有活动，请重新选择");
+        }
+        renderBatchSchedule();
+      });
+      row.append(cell);
+    }
+    grid.append(row);
+  }
+  elements.batchScheduleGrid.replaceChildren(grid);
+}
+
+function confirmBatchSelection() {
+  const selection = state.batchSelection;
+  if (!selection || batchSelectionHasConflict(selection)) return;
+  const dates = batchDates();
+  const selectedDate = dates[selection.startDay];
+  elements.batchScheduleDialog.close();
+  openAddDialog(selectedDate, state.projectFilterId);
+  state.batchFormContext = true;
+  state.batchPendingContext = {
+    selectedDate,
+    weeklyDays:
+      state.batchMode === "week"
+        ? Array.from(
+            { length: selection.endDay - selection.startDay + 1 },
+            (_, index) => selection.startDay + index,
+          )
+        : [],
+    weekEndDate:
+      state.batchMode === "week"
+        ? addDays(state.batchWeek, 6)
+        : null,
+  };
+  setActivityKind("schedule");
+  elements.startTime.value = slotTimeLabel(selection.startSlot);
+  elements.endTime.value = slotTimeLabel(selection.endSlot);
+  elements.activityKindField.hidden = true;
+  elements.scheduleRepeatType.value = "days";
+  elements.repeatCount.value = "1";
+  setRepeatMode("limited");
+  elements.batchFormRepeatNote.hidden = false;
+  elements.batchFormRepeatNote.textContent =
+    "先暂存这个时间段；完成当天或本周安排后，再在悬浮面板统一设置重复并确认加入正式活动。";
+  updateActivityFormUi();
+}
+
+function applyBatchRepeatToCandidate(item, repeatMode) {
+  const candidate = { ...item.candidate };
+  const weekly = item.context.weeklyDays.length > 0;
+  if (weekly) {
+    candidate.repeatMode = "weekly";
+    candidate.repeatEvery = 1;
+    candidate.repeatCount = null;
+    candidate.weeklyDays = [...item.context.weeklyDays];
+    candidate.repeatEveryWeeks =
+      repeatMode === "weeks" ? Number(elements.batchEveryWeeks.value) : 1;
+    candidate.repeatEndDate =
+      repeatMode === "once"
+        ? item.context.weekEndDate
+        : elements.batchRepeatEndDate.value;
+  } else if (repeatMode === "once") {
+    candidate.repeatMode = "days";
+    candidate.repeatEvery = 1;
+    candidate.repeatCount = 1;
+    candidate.weeklyDays = [];
+    candidate.repeatEndDate = null;
+  } else {
+    candidate.repeatMode = "days";
+    candidate.repeatEvery =
+      repeatMode === "daily" ? 1 : Number(elements.batchEveryWeeks.value);
+    candidate.repeatCount = null;
+    candidate.weeklyDays = [];
+    candidate.repeatEndDate = elements.batchRepeatEndDate.value;
+  }
+  return candidate;
+}
+
+function commitBatchPending() {
+  if (state.batchPending.length === 0) return;
+  const repeatMode = elements.batchRepeatMode.value;
+  const additions = state.batchPending.map((item) =>
+    applyBatchRepeatToCandidate(item, repeatMode),
+  );
+  for (const candidate of additions) {
+    if (!candidate.repeatEndDate && candidate.repeatMode === "weekly") {
+      showToast("请选择每周重复的结束日期");
+      return;
+    }
+    if (
+      (repeatMode === "daily" || repeatMode === "days" || repeatMode === "weekly" || repeatMode === "weeks") &&
+      !elements.batchRepeatEndDate.value
+    ) {
+      showToast("请选择重复结束日期");
+      return;
+    }
+  }
+  snapshotBefore("批量加入定期活动前");
+  state.events = [...state.events, ...additions];
+  state.batchPending = [];
+  state.batchSelection = null;
+  state.batchAnchor = null;
+  state.batchSchedule = false;
+  state.batchFormContext = false;
+  persistEvents();
+  elements.batchScheduleDialog.close();
+  render();
+  showToast(`已加入 ${additions.length} 项定期活动`);
 }
 
 function openEditDialog(series, occurrenceDate, { preferFuture = false } = {}) {
@@ -5493,7 +7716,6 @@ function openEditDialog(series, occurrenceDate, { preferFuture = false } = {}) {
   state.draftTouched = false;
   elements.eventDraftStatus.hidden = true;
   elements.discardDraftButton.hidden = true;
-  state.confirmedOverrideDiscard = false;
 
   const occurrence = occurrencesBetween(
     [series],
@@ -5508,13 +7730,25 @@ function openEditDialog(series, occurrenceDate, { preferFuture = false } = {}) {
   state.activityKind = "schedule";
   setActivityKind("schedule");
   elements.eventName.value = displaySeries.title;
-  populateFormCategories(displaySeries.categoryId);
+  populateFormCategories(
+    displaySeries.categoryId,
+    displaySeries.projectId,
+    displaySeries.projectPhaseId,
+  );
   elements.eventDate.min = todayISO();
   elements.eventDate.max = window.endDate;
   elements.eventDate.value = displaySeries.date;
   elements.startTime.value = displaySeries.startTime;
   elements.endTime.value = displaySeries.endTime;
   elements.repeatEvery.value = String(series.repeatEvery);
+  elements.scheduleRepeatType.value =
+    series.repeatMode === "weekly" ? "weekly" : "days";
+  for (const input of elements.weeklyDayInputs) {
+    input.checked = series.weeklyDays?.includes(Number(input.value));
+  }
+  elements.repeatEveryWeeks.value = String(series.repeatEveryWeeks ?? 1);
+  elements.repeatEndDate.value =
+    series.repeatEndDate ?? series.date;
   setReminderMode(displaySeries.reminderMode);
   elements.reminderMinutesBefore.value = String(
     displaySeries.reminderMinutesBefore ?? 5,
@@ -5546,7 +7780,6 @@ function openTodoEditDialog(activity) {
   state.draftTouched = false;
   elements.eventDraftStatus.hidden = true;
   elements.discardDraftButton.hidden = true;
-  state.confirmedOverrideDiscard = false;
   elements.eventForm.reset();
   elements.eventDialogKicker.textContent = "编辑待办";
   elements.eventDialogTitle.textContent = "编辑待办";
@@ -5560,7 +7793,11 @@ function openTodoEditDialog(activity) {
   elements.discardDraftButton.hidden = true;
   setActivityKind("todo");
   elements.eventName.value = activity.title;
-  populateFormCategories(activity.categoryId);
+  populateFormCategories(
+    activity.categoryId,
+    activity.projectId,
+    activity.projectPhaseId,
+  );
   elements.todoDeadlineDate.min = todayISO();
   elements.todoDeadlineDate.max = getScheduleWindow().endDate;
   elements.todoDeadlineDate.value = activity.deadlineDate;
@@ -5581,12 +7818,15 @@ function openCheckinEditDialog(activity) {
     activityId: activity.id,
     archived: Boolean(activity.archivedAt),
   };
-  state.confirmedOverrideDiscard = false;
   elements.eventForm.reset();
   elements.eventDialogKicker.textContent = "编辑打卡";
   elements.eventDialogTitle.textContent = "编辑打卡";
   setActivityKind("checkin");
-  populateFormCategories(activity.categoryId);
+  populateFormCategories(
+    activity.categoryId,
+    activity.projectId,
+    activity.projectPhaseId,
+  );
   elements.eventName.value = activity.title;
   elements.eventNotes.value = activity.notes;
   elements.checkinReminderTime.value =
@@ -5620,11 +7860,16 @@ function updateEditScopeUi() {
   }
 
   const single = currentEditScope() === "single";
+  const future = currentEditScope() === "future";
   state.editing.scope = currentEditScope();
   for (const field of [
+    elements.scheduleRepeatTypeField,
     elements.repeatModeField,
     elements.repeatEveryField,
     elements.repeatCountField,
+    elements.weeklyRepeatField,
+    elements.repeatEveryWeeksField,
+    elements.repeatEndDateField,
   ]) {
     field.hidden = single;
   }
@@ -5633,11 +7878,17 @@ function updateEditScopeUi() {
   }
   elements.eventDate.min = single
     ? todayISO()
-    : state.editing.occurrenceDate;
+    : future
+      ? state.editing.occurrenceDate
+      : `${state.editing.year ?? Number(todayISO().slice(0, 4))}-01-01`;
   elements.activityCategory.disabled = single;
+  elements.activityProject.disabled = single;
+  elements.activityProjectPhase.disabled = single;
   elements.editScopeNote.textContent = single
     ? "只修改所选这一次；原日期会被跳过，其他安排保持不变。"
-    : "保存后修改本次及以后，之前的安排保持不变；仍有效的单次调整会保留。";
+    : future
+      ? "保存后修改本次及以后，之前的安排保持不变；保存前会先显示受影响的发生记录。"
+      : "重新计算整个系列，包括历史发生；已保存的每日回顾快照不会被改写。保存前会先显示预览。";
 }
 
 function setRepeatMode(mode) {
@@ -5652,6 +7903,45 @@ function currentRepeatMode() {
     [...elements.repeatModeInputs].find((input) => input.checked)?.value ??
     "limited"
   );
+}
+
+function currentScheduleRepeatType() {
+  return elements.scheduleRepeatType.value === "weekly" ? "weekly" : "days";
+}
+
+function updateScheduleRepeatUi() {
+  if (state.batchFormContext) {
+    for (const field of [
+      elements.scheduleRepeatTypeField,
+      elements.repeatModeField,
+      elements.repeatEveryField,
+      elements.repeatCountField,
+      elements.weeklyRepeatField,
+      elements.repeatEveryWeeksField,
+      elements.repeatEndDateField,
+    ]) {
+      field.hidden = true;
+    }
+    elements.batchFormRepeatNote.hidden = false;
+    return;
+  }
+  const weekly = currentScheduleRepeatType() === "weekly";
+  for (const field of [
+    elements.repeatModeField,
+    elements.repeatEveryField,
+    elements.repeatCountField,
+  ]) {
+    field.hidden = weekly;
+  }
+  for (const field of [
+    elements.weeklyRepeatField,
+    elements.repeatEveryWeeksField,
+    elements.repeatEndDateField,
+  ]) {
+    field.hidden = !weekly;
+  }
+  elements.repeatEndDate.min = elements.eventDate.value;
+  elements.repeatEndDate.max = elements.eventDate.max;
 }
 
 function updateRepeatModeUI() {
@@ -5672,6 +7962,12 @@ function readFormInput() {
       currentRepeatMode() === "infinite"
         ? null
         : Number(elements.repeatCount.value),
+    repeatMode: currentScheduleRepeatType(),
+    weeklyDays: [...elements.weeklyDayInputs]
+      .filter((input) => input.checked)
+      .map((input) => Number(input.value)),
+    repeatEveryWeeks: Number(elements.repeatEveryWeeks.value || 1),
+    repeatEndDate: elements.repeatEndDate.value || null,
     reminderMode: nativeApp ? currentReminderMode() : "none",
     reminderMinutesBefore:
       elements.reminderMinutesBefore.value === ""
@@ -5679,6 +7975,9 @@ function readFormInput() {
         : Number(elements.reminderMinutesBefore.value),
     notes: elements.eventNotes.value.trim(),
     categoryId: elements.activityCategory.value || null,
+    projectId: elements.activityProject.value || null,
+    projectPhaseId:
+      elements.activityProjectPhase.value || null,
   };
 }
 
@@ -5731,12 +8030,19 @@ function handleScheduleSubmit() {
     `${editingSeries?.year ?? Number(todayISO().slice(0, 4))}-01-01`,
   );
   const input = readFormInput();
+  if (!state.editing && !input.projectId) {
+    input.projectId = state.projectDetailOpen ? state.activeProjectId : null;
+  }
   const wasEditing = Boolean(state.editing);
-  const singleEdit =
-    state.editing && currentEditScope() === "single";
+  const editScope = state.editing ? currentEditScope() : null;
+  const singleEdit = editScope === "single";
   const minimumDate = singleEdit
     ? todayISO()
-    : state.editing?.occurrenceDate ?? todayISO();
+    : editScope === "future"
+      ? state.editing.occurrenceDate
+      : editScope === "series"
+        ? `${editingSeries?.year ?? Number(todayISO().slice(0, 4))}-01-01`
+        : todayISO();
   const error = validateActivityInput(input, {
     ...window,
     minimumDate,
@@ -5765,17 +8071,93 @@ function handleScheduleSubmit() {
     return;
   }
 
+  if (state.editing) {
+    try {
+      const preview = previewScheduleEdit(
+        state.events,
+        state.editing.seriesId,
+        state.editing.occurrenceDate,
+        input,
+        editScope,
+      );
+      if (preview.conflict) {
+        throw new Error(
+          `修改后与「${preview.conflict.secondSeries.title}」时间重叠，请调整日期、时间或重复规则`,
+        );
+      }
+      const changedText =
+        preview.changed.length === 0
+          ? "本次修改不会改变可见的发生记录。"
+          : `将影响 ${preview.changed.length} 次发生记录：` +
+            preview.changed
+              .slice(0, 5)
+              .map(
+                (item) =>
+                  `${formatShortDate(item.date)} ${item.action === "added" ? "新增" : item.action === "removed" ? "移除" : "更新"} ${item.title} ${item.startTime}–${item.endTime}`,
+              )
+              .join("；") +
+            (preview.changed.length > 5 ? "……" : "") +
+            "。";
+      state.pendingSeriesEdit = {
+        input,
+        preview,
+        eventStartMinutes,
+      };
+      elements.overrideDiscardMessage.textContent =
+        changedText +
+        (preview.invalidOverrides.length > 0
+          ? `另有 ${preview.invalidOverrides.length} 次单次调整将不再匹配，确认后会移除。`
+          : "") +
+        (preview.invalidSkipped.length > 0
+          ? `另有 ${preview.invalidSkipped.length} 条跳过记录将不再匹配，确认后会移除。`
+          : "");
+      elements.overrideDiscardDialog.showModal();
+      return;
+    } catch (saveError) {
+      elements.formError.textContent = saveError.message;
+      elements.formError.hidden = false;
+      return;
+    }
+  }
+
+  if (state.batchSchedule && !wasEditing) {
+    const conflictWithPending = findScheduleConflict(
+      [...state.events, ...state.batchPending.map((item) => item.candidate)],
+      candidate,
+      window.startDate,
+      window.endDate,
+    );
+    if (conflictWithPending) {
+      elements.formError.textContent =
+        `与「${conflictWithPending.existingSeries.title}」时间重叠，请重新调整时间段`;
+      elements.formError.hidden = false;
+      return;
+    }
+    state.batchPending.push({
+      candidate,
+      context: state.batchPendingContext,
+    });
+    state.batchPendingContext = null;
+    state.editing = null;
+    state.batchSelection = null;
+    state.batchAnchor = null;
+    clearSavedActivityDraft("schedule");
+    elements.eventDialog.close();
+    renderBatchSchedule();
+    if (!elements.batchScheduleDialog.open) {
+      elements.batchScheduleDialog.showModal();
+    }
+    showToast("已暂存，继续选择下一个时间段");
+    return;
+  }
+
   const conflict = findScheduleConflict(
-    state.events,
+    state.batchSchedule
+      ? [...state.events, ...state.batchPending.map((item) => item.candidate)]
+      : state.events,
     candidate,
     window.startDate,
     window.endDate,
-    singleEdit
-      ? {
-          seriesId: state.editing.seriesId,
-          originalDate: state.editing.occurrenceDate,
-        }
-      : state.editing?.seriesId ?? null,
   );
   if (conflict) {
     elements.formError.textContent =
@@ -5783,77 +8165,8 @@ function handleScheduleSubmit() {
     elements.formError.hidden = false;
     return;
   }
-
-  if (singleEdit) {
-    try {
-      snapshotBefore("单次修改活动前");
-      const nextEvents = applyOccurrenceOverride(
-        state.events,
-        state.editing.seriesId,
-        state.editing.occurrenceDate,
-        input,
-      );
-      const finalConflict = findConflictWithinRange(
-        nextEvents,
-        window.startDate,
-        window.endDate,
-      );
-      if (finalConflict) {
-        throw new Error(
-          `调整后与「${finalConflict.secondSeries.title}」时间重叠，请重新选择日期和时间`,
-        );
-      }
-      state.events = nextEvents;
-      showToast("已修改这一次活动");
-    } catch (saveError) {
-      elements.formError.textContent = saveError.message;
-      elements.formError.hidden = false;
-      return;
-    }
-  } else if (state.editing) {
-    const unmatched = unmatchedOverridesForSeriesEdit(
-      editingSeries,
-      state.editing.occurrenceDate,
-      input,
-    );
-    if (unmatched.length > 0 && !state.confirmedOverrideDiscard) {
-      state.pendingSeriesEdit = { input, window };
-      elements.overrideDiscardMessage.textContent =
-        `${unmatched.length} 次单次调整不再对应修改后的发生日期：` +
-        `${unmatched.map((item) => formatShortDate(item.occurrenceDate)).join("、")}。` +
-        "继续保存会移除这些调整。";
-      elements.overrideDiscardDialog.showModal();
-      return;
-    }
-    try {
-      snapshotBefore("修改活动系列前");
-      const nextEvents = splitSeriesForEdit(
-        state.events,
-        state.editing.seriesId,
-        state.editing.occurrenceDate,
-        input,
-      );
-      const finalConflict = findConflictWithinRange(
-        nextEvents,
-        window.startDate,
-        window.endDate,
-      );
-      if (finalConflict) {
-        throw new Error(
-          `修改后与「${finalConflict.secondSeries.title}」时间重叠，请调整重复规则或时间`,
-        );
-      }
-      state.events = nextEvents;
-      showToast("已更新本次及以后的活动");
-    } catch (saveError) {
-      elements.formError.textContent = saveError.message;
-      elements.formError.hidden = false;
-      return;
-    }
-  } else {
-    state.events = [...state.events, candidate];
-    showToast("活动已添加");
-  }
+  state.events = [...state.events, candidate];
+  showToast("活动已添加");
 
   state.selectedDate = input.date;
   state.monthCursor = startOfMonth(input.date);
@@ -5862,7 +8175,6 @@ function handleScheduleSubmit() {
   state.dayScrollTarget = eventStartMinutes - 60;
   state.editing = null;
   state.restoringActivityId = null;
-  state.confirmedOverrideDiscard = false;
   if (!wasEditing) {
     clearSavedActivityDraft("schedule");
   }
@@ -5880,7 +8192,13 @@ function handleTodoSubmit() {
     reminderDaysBefore: Number(elements.todoReminderDaysBefore.value),
     notes: elements.eventNotes.value.trim(),
     categoryId: elements.activityCategory.value || null,
+    projectId: elements.activityProject.value || null,
+    projectPhaseId:
+      elements.activityProjectPhase.value || null,
   };
+  if (!state.editing && !input.projectId) {
+    input.projectId = state.projectDetailOpen ? state.activeProjectId : null;
+  }
   const error = validateTodoInput(input, {
     year: Number(todayISO().slice(0, 4)),
   });
@@ -5899,6 +8217,8 @@ function handleTodoSubmit() {
     id: existing?.id,
     createdAt: existing?.createdAt,
     categoryId: input.categoryId,
+    projectId: input.projectId,
+    projectPhaseId: input.projectPhaseId,
   });
   if (!candidate) {
     elements.formError.textContent = "待办内容不完整";
@@ -5929,6 +8249,9 @@ function handleCheckinSubmit() {
       elements.checkinReminderTime.value ||
       DEFAULT_CHECKIN_REMINDER_TIME,
   };
+  if (!state.editing && !input.projectId) {
+    input.projectId = state.projectDetailOpen ? state.activeProjectId : null;
+  }
   const error = validateCheckinInput(input);
   if (error) {
     elements.formError.textContent = error;
@@ -5958,6 +8281,9 @@ function handleCheckinSubmit() {
       id: existing?.id,
       createdAt: existing?.createdAt,
       categoryId: elements.activityCategory.value || null,
+      projectId: elements.activityProject.value || null,
+      projectPhaseId:
+        elements.activityProjectPhase.value || null,
     },
   );
   if (!candidate) {
@@ -5988,6 +8314,21 @@ function finishActivitySave(
   newActivityKind = null,
 ) {
   const restored = Boolean(state.restoringActivityId);
+  if (state.batchSchedule) {
+    state.editing = null;
+    state.restoringActivityId = null;
+    state.batchSelection = null;
+    state.batchAnchor = null;
+    if (newActivityKind) clearSavedActivityDraft(newActivityKind);
+    persistEvents();
+    elements.eventDialog.close();
+    renderBatchSchedule();
+    if (!elements.batchScheduleDialog.open) {
+      elements.batchScheduleDialog.showModal();
+    }
+    showToast(message);
+    return;
+  }
   state.selectedDate = date;
   state.monthCursor = startOfMonth(date);
   state.view = "day";
@@ -5999,7 +8340,6 @@ function finishActivitySave(
   if (restored) {
     state.archiveMode = false;
   }
-  state.confirmedOverrideDiscard = false;
   if (newActivityKind) {
     clearSavedActivityDraft(newActivityKind);
   }
@@ -6015,10 +8355,15 @@ function confirmOverrideDiscard() {
     elements.overrideDiscardDialog.close();
     return;
   }
-  state.confirmedOverrideDiscard = true;
+  snapshotBefore("修改活动前");
+  state.events = pending.preview.nextEvents;
   elements.overrideDiscardDialog.close();
-  elements.eventForm.requestSubmit();
   state.pendingSeriesEdit = null;
+  finishActivitySave(
+    pending.input.date,
+    pending.eventStartMinutes - 60,
+    "活动已更新",
+  );
 }
 
 function showConfirmationAfterEdit(dialog) {
@@ -6851,6 +9196,28 @@ function bindEvents() {
   elements.activityNavButton.addEventListener("click", () =>
     requestReviewLeave(() => setView("activity")),
   );
+  elements.projectNavButton.addEventListener("click", () =>
+    requestReviewLeave(() => setView("project")),
+  );
+  elements.projectSubnav.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-project-tab]");
+    if (!button) return;
+    const tab = button.dataset.projectTab;
+    if (["today", "week", "month"].includes(tab)) {
+      state.view = tab === "today" ? "day" : tab;
+      render();
+      return;
+    }
+    state.projectDetailTab = tab;
+    state.view = "project";
+    render();
+  });
+  elements.clearProjectFilterButton.addEventListener("click", () => {
+    state.projectFilterId = null;
+    state.projectDetailOpen = false;
+    state.view = "project";
+    render();
+  });
 
   elements.helpButton.addEventListener("click", openTutorial);
   elements.closeTutorialDialog.addEventListener("click", () => {
@@ -6879,6 +9246,20 @@ function bindEvents() {
     "submit",
     handleFocusFlowSubmit,
   );
+  elements.focusFlowProject.addEventListener("change", () => {
+    const options = [document.createElement("option")];
+    options[0].value = "";
+    options[0].textContent = "不指定阶段";
+    for (const phase of state.projectPhases.filter(
+      (item) => item.projectId === elements.focusFlowProject.value,
+    )) {
+      const option = document.createElement("option");
+      option.value = phase.id;
+      option.textContent = phase.title;
+      options.push(option);
+    }
+    elements.focusFlowProjectPhase.replaceChildren(...options);
+  });
   for (const button of [
     elements.cancelFocusFlowButton,
     document.querySelector("#cancelFocusFlowButton2"),
@@ -7197,7 +9578,115 @@ function bindEvents() {
   });
 
   for (const button of [elements.addFab, elements.emptyAddButton]) {
-    button.addEventListener("click", () => openAddDialog());
+    button.addEventListener("click", () => elements.addMenuDialog.showModal());
+  }
+  elements.cancelAddMenuButton.addEventListener("click", () =>
+    elements.addMenuDialog.close(),
+  );
+  elements.addSingleActivityButton.addEventListener("click", () => {
+    elements.addMenuDialog.close();
+    openAddDialog(state.selectedDate, state.projectFilterId);
+  });
+  elements.openWeeklyBatchButton.addEventListener("click", () =>
+    openBatchSchedule("week"),
+  );
+  elements.openDailyBatchButton.addEventListener("click", () =>
+    openBatchSchedule("day"),
+  );
+  elements.closeBatchScheduleButton.addEventListener(
+    "click",
+    closeBatchSchedule,
+  );
+  elements.batchDayModeButton.addEventListener("click", () => {
+    state.batchMode = "day";
+    state.batchAnchor = null;
+    state.batchSelection = null;
+    renderBatchSchedule();
+  });
+  elements.batchWeekModeButton.addEventListener("click", () => {
+    state.batchMode = "week";
+    state.batchAnchor = null;
+    state.batchSelection = null;
+    renderBatchSchedule();
+  });
+  elements.batchDate.addEventListener("change", () => {
+    state.batchDate = elements.batchDate.value;
+    state.batchAnchor = null;
+    state.batchSelection = null;
+    renderBatchSchedule();
+  });
+  elements.batchWeek.addEventListener("change", () => {
+    const yearStart = `${todayISO().slice(0, 4)}-01-01`;
+    const proposedWeek = startOfWeek(elements.batchWeek.value);
+    state.batchWeek =
+      proposedWeek < yearStart ? addDays(proposedWeek, 7) : proposedWeek;
+    state.batchAnchor = null;
+    state.batchSelection = null;
+    renderBatchSchedule();
+  });
+  elements.batchRepeatMode.addEventListener(
+    "change",
+    renderBatchSchedule,
+  );
+  elements.batchSelectionResetButton.addEventListener("click", () =>
+    setBatchSelection(null),
+  );
+  elements.batchSelectionConfirmButton.addEventListener(
+    "click",
+    confirmBatchSelection,
+  );
+  elements.batchCommitButton.addEventListener("click", commitBatchPending);
+  let batchDrag = null;
+  elements.batchPanelDragHandle.addEventListener("pointerdown", (event) => {
+    const rect = elements.batchSelectionBar.getBoundingClientRect();
+    batchDrag = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - rect.left,
+      offsetY: event.clientY - rect.top,
+    };
+    elements.batchPanelDragHandle.setPointerCapture(event.pointerId);
+  });
+  elements.batchPanelDragHandle.addEventListener("pointermove", (event) => {
+    if (!batchDrag || event.pointerId !== batchDrag.pointerId) return;
+    const width = elements.batchSelectionBar.offsetWidth;
+    const height = elements.batchSelectionBar.offsetHeight;
+    const left = Math.min(
+      window.innerWidth - width - 8,
+      Math.max(8, event.clientX - batchDrag.offsetX),
+    );
+    const top = Math.min(
+      window.innerHeight - height - 8,
+      Math.max(8, event.clientY - batchDrag.offsetY),
+    );
+    state.batchPanelPosition = { left, top };
+    elements.batchSelectionBar.style.left = `${left}px`;
+    elements.batchSelectionBar.style.top = `${top}px`;
+    elements.batchSelectionBar.style.right = "auto";
+    elements.batchSelectionBar.style.bottom = "auto";
+  });
+  elements.batchPanelDragHandle.addEventListener("pointerup", () => {
+    batchDrag = null;
+  });
+  elements.batchPanelDragHandle.addEventListener("pointercancel", () => {
+    batchDrag = null;
+  });
+  for (const select of [elements.batchViewStart, elements.batchViewEnd]) {
+    select.addEventListener("change", () => {
+      let start = Number(elements.batchViewStart.value);
+      let end = Number(elements.batchViewEnd.value);
+      if (end <= start) {
+        if (select === elements.batchViewStart) end = Math.min(48, start + 1);
+        else start = Math.max(0, end - 1);
+      }
+      state.batchViewStart = start;
+      state.batchViewEnd = end;
+      if (state.batchAnchor || state.batchSelection) {
+        state.batchAnchor = null;
+        state.batchSelection = null;
+        showToast("显示范围已更新，临时选择已清空");
+      }
+      renderBatchSchedule();
+    });
   }
   elements.dayReviewEntry.addEventListener("click", () => {
     state.reviewDate = state.selectedDate;
@@ -7206,14 +9695,54 @@ function bindEvents() {
     render();
   });
 
+  elements.addProjectButton.addEventListener("click", () =>
+    openProjectDialog(),
+  );
+  elements.projectForm.addEventListener("submit", saveProject);
+  elements.closeProjectDialog.addEventListener("click", () =>
+    elements.projectDialog.close(),
+  );
+  elements.cancelProjectButton.addEventListener("click", () =>
+    elements.projectDialog.close(),
+  );
+  elements.projectUpdateForm.addEventListener("submit", saveProjectUpdate);
+  elements.closeProjectUpdateDialog.addEventListener("click", () =>
+    elements.projectUpdateDialog.close(),
+  );
+  elements.cancelProjectUpdateButton.addEventListener("click", () =>
+    elements.projectUpdateDialog.close(),
+  );
+  elements.cancelProjectMemberButton.addEventListener("click", () =>
+    elements.projectMemberDialog.close(),
+  );
+  elements.confirmProjectMemberButton.addEventListener(
+    "click",
+    saveProjectMembers,
+  );
+  elements.projectPhaseForm.addEventListener("submit", saveProjectPhase);
+  elements.addPhaseMilestoneButton.addEventListener("click", () =>
+    appendPhaseMilestoneRow(),
+  );
+  elements.closeProjectPhaseDialog.addEventListener("click", () =>
+    elements.projectPhaseDialog.close(),
+  );
+  elements.cancelProjectPhaseButton.addEventListener("click", () =>
+    elements.projectPhaseDialog.close(),
+  );
+  elements.projectMilestoneForm.addEventListener("submit", saveProjectMilestone);
+  elements.closeProjectMilestoneDialog.addEventListener("click", () =>
+    elements.projectMilestoneDialog.close(),
+  );
+  elements.cancelProjectMilestoneButton.addEventListener("click", () =>
+    elements.projectMilestoneDialog.close(),
+  );
+
   elements.closeEventDialog.addEventListener("click", () => {
     flushActivityDraft();
-    state.confirmedOverrideDiscard = false;
     elements.eventDialog.close();
   });
   elements.cancelEventButton.addEventListener("click", () => {
     flushActivityDraft();
-    state.confirmedOverrideDiscard = false;
     elements.eventDialog.close();
   });
   elements.discardDraftButton.addEventListener("click", () => {
@@ -7230,10 +9759,23 @@ function bindEvents() {
     }
     state.editing = null;
     state.restoringActivityId = null;
-    state.confirmedOverrideDiscard = false;
     state.draftKind = null;
+    if (state.batchSchedule && !elements.batchScheduleDialog.open) {
+      window.setTimeout(() => {
+        if (state.batchSchedule && !elements.batchScheduleDialog.open) {
+          renderBatchSchedule();
+          elements.batchScheduleDialog.showModal();
+        }
+      }, 20);
+    }
   });
   elements.eventForm.addEventListener("submit", handleFormSubmit);
+  elements.activityProject.addEventListener("change", () => {
+    renderProjectOptions(
+      elements.activityProject.value,
+      elements.activityProjectPhase.value,
+    );
+  });
   for (const eventName of ["input", "change"]) {
     elements.eventForm.addEventListener(eventName, (event) => {
       if (
@@ -7272,6 +9814,10 @@ function bindEvents() {
   elements.editScopeInputs.forEach((input) => {
     input.addEventListener("change", updateEditScopeUi);
   });
+  elements.scheduleRepeatType.addEventListener(
+    "change",
+    updateScheduleRepeatUi,
+  );
   elements.reminderModeInputs.forEach((input) => {
     input.addEventListener("change", handleReminderToggle);
   });
@@ -7319,6 +9865,26 @@ function bindEvents() {
     "click",
     openPauseConfirmation,
   );
+  elements.skipOccurrenceButton.addEventListener("click", () => {
+    if (
+      !state.editing ||
+      state.editing.kind !== "schedule" ||
+      !state.editing.occurrenceDate
+    ) {
+      return;
+    }
+    snapshotBefore("跳过活动本次发生前");
+    state.events = skipOccurrence(
+      state.events,
+      state.editing.seriesId,
+      state.editing.occurrenceDate,
+    );
+    state.editing = null;
+    persistEvents();
+    elements.eventDialog.close();
+    render();
+    showToast("已跳过本次发生");
+  });
   elements.cancelPauseButton.addEventListener("click", () => {
     state.pendingPause = null;
     elements.pauseDialog.close();
@@ -7338,7 +9904,6 @@ function bindEvents() {
   );
   elements.cancelOverrideDiscardButton.addEventListener("click", () => {
     state.pendingSeriesEdit = null;
-    state.confirmedOverrideDiscard = false;
     elements.overrideDiscardDialog.close();
   });
   elements.confirmOverrideDiscardButton.addEventListener(

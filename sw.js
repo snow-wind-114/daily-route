@@ -1,4 +1,4 @@
-const CACHE_NAME = "daily-route-v15";
+const CACHE_NAME = "daily-route-v20";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -16,11 +16,13 @@ const APP_SHELL = [
   "./native-files.js",
   "./native-widget.js",
   "./notifications.js",
+  "./projects.js",
   "./recovery.js",
   "./review.js",
   "./schedule.js",
   "./tutorial.js",
   "./update-check.js",
+  "./xlsx.js",
   "./year-migration.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",

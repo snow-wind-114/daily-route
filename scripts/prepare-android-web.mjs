@@ -39,6 +39,7 @@ const files = [
   "native-files.js",
   "native-widget.js",
   "notifications.js",
+  "projects.js",
   "recovery.js",
   "review.js",
   "schedule.js",
@@ -46,6 +47,7 @@ const files = [
   "tutorial.js",
   "update-check.js",
   "update.json",
+  "xlsx.js",
   "year-migration.js",
   "manifest.webmanifest",
 ];

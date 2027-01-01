@@ -152,6 +152,11 @@
         </div>
       </header>
 
+      <div class="project-filter-banner" id="projectFilterBanner" hidden>
+        <span>正在查看项目：<strong id="projectFilterName"></strong></span>
+        <button class="text-button" id="clearProjectFilterButton" type="button">返回项目</button>
+      </div>
+
       <div class="web-preview-banner" id="webPreviewBanner">
         <strong>网页版 · 安卓功能预览</strong>
         <span>活动可继续离线编辑；提醒、账户、桌面组件与更新检查请使用安卓版。</span>
@@ -213,6 +218,28 @@
                 <div class="event-layer" id="eventLayer"></div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section
+          class="project-view"
+          id="projectView"
+          aria-labelledby="projectViewTitle"
+          hidden
+        >
+          <div class="project-workspace-header">
+            <div>
+              <p class="page-kicker">长期计划</p>
+              <h1 id="projectViewTitle">项目</h1>
+              <p>阶段、里程碑、行动和复盘保持在同一张计划表里。</p>
+            </div>
+            <button class="primary-button" id="addProjectButton" type="button">
+              新建项目
+            </button>
+          </div>
+          <div id="projectWorkspace">
+            <div class="project-list" id="projectList"></div>
+            <section class="project-detail" id="projectDetail" hidden></section>
           </div>
         </section>
 
@@ -817,6 +844,25 @@
           </svg>
           <span>活动</span>
         </button>
+        <button
+          class="nav-button"
+          id="projectNavButton"
+          type="button"
+          data-view="project"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M4 19V5h16v14zM8 9h8M8 13h5" />
+          </svg>
+          <span>项目</span>
+        </button>
+      </nav>
+      <nav class="bottom-nav project-subnav" id="projectSubnav" aria-label="项目导航" hidden>
+        <button class="nav-button" type="button" data-project-tab="today"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v15H5zM8 3v4M16 3v4M5 9h14"/></svg><span>今天</span></button>
+        <button class="nav-button" type="button" data-project-tab="week"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16M8 4v16M15 4v16"/></svg><span>本周</span></button>
+        <button class="nav-button" type="button" data-project-tab="month"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v15H4zM4 9h16M8 3v4M16 3v4M8 13h2M14 13h2M8 17h2M14 17h2"/></svg><span>本月</span></button>
+        <button class="nav-button" type="button" data-project-tab="activities"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>活动</span></button>
+        <button class="nav-button" type="button" data-project-tab="plan"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M7 7h10M7 12h10M7 17h6"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/></svg><span>计划</span></button>
+        <button class="nav-button" type="button" data-project-tab="progress"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/></svg><span>进展</span></button>
       </nav>
     </div>
 
@@ -831,6 +877,87 @@
         <path d="M12 5v14M5 12h14" />
       </svg>
     </button>
+
+    <dialog class="confirm-dialog" id="addMenuDialog">
+      <div class="confirm-sheet">
+        <h2>添加或编辑活动</h2>
+        <div class="bulk-action-grid">
+          <button class="primary-button" id="addSingleActivityButton" type="button">新建单个活动</button>
+          <button class="secondary-button" id="openWeeklyBatchButton" type="button">每周批量安排</button>
+          <button class="secondary-button" id="openDailyBatchButton" type="button">编辑某一天</button>
+        </div>
+        <div class="confirm-actions">
+          <button class="secondary-button" id="cancelAddMenuButton" type="button">取消</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="event-dialog batch-schedule-dialog" id="batchScheduleDialog">
+      <div class="sheet">
+        <div class="sheet-header">
+          <div>
+            <p class="sheet-kicker" id="batchModeKicker">批量安排</p>
+            <h2 id="batchScheduleTitle">30 分钟时间格</h2>
+          </div>
+          <button class="close-button" id="closeBatchScheduleButton" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="batch-toolbar">
+          <div class="segmented-control segmented-three">
+            <button id="batchDayModeButton" type="button">每天</button>
+            <button id="batchWeekModeButton" type="button">每周</button>
+          </div>
+          <label class="field" id="batchDateField">
+            <span>日期</span>
+            <input id="batchDate" type="date" />
+          </label>
+          <label class="field" id="batchWeekField" hidden>
+            <span>所在周</span>
+            <input id="batchWeek" type="date" />
+          </label>
+          <label class="field" id="batchRepeatField" hidden>
+            <span>默认重复</span>
+            <select id="batchRepeatMode">
+              <option value="once">只安排本周</option>
+              <option value="weekly">每周重复</option>
+              <option value="weeks">每隔 N 周</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>显示开始</span>
+            <select id="batchViewStart"></select>
+          </label>
+          <label class="field">
+            <span>显示结束</span>
+            <select id="batchViewEnd"></select>
+          </label>
+          <label class="field" id="batchWeeksField" hidden>
+            <span>间隔周数</span>
+            <input id="batchEveryWeeks" type="number" min="1" max="4" value="2" />
+          </label>
+          <label class="field" id="batchEndDateField" hidden>
+            <span>重复截止</span>
+            <input id="batchRepeatEndDate" type="date" />
+          </label>
+        </div>
+        <p class="recovery-note" id="batchScheduleHint">
+          先点开始格子，再点结束格子，即可打开预填表单。
+        </p>
+        <div class="batch-selection-bar" id="batchSelectionBar" hidden>
+          <button class="batch-panel-handle" id="batchPanelDragHandle" type="button" aria-label="拖动悬浮面板">⠿ 批量安排</button>
+          <strong id="batchSelectionSummary"></strong>
+          <span class="batch-pending-summary" id="batchPendingSummary"></span>
+          <div class="batch-floating-repeat" id="batchFloatingRepeat"></div>
+          <div class="batch-selection-actions">
+            <button class="text-button" id="batchSelectionResetButton" type="button">重新选择</button>
+            <button class="primary-button" id="batchSelectionConfirmButton" type="button">确认并填写活动</button>
+            <button class="primary-button" id="batchCommitButton" type="button">确认加入正式活动</button>
+          </div>
+        </div>
+        <div class="batch-grid-wrap">
+          <div class="batch-grid" id="batchScheduleGrid"></div>
+        </div>
+      </div>
+    </dialog>
 
     <dialog class="event-dialog" id="eventDialog">
       <form class="sheet" id="eventForm" novalidate>
@@ -888,6 +1015,19 @@
             <span>分类</span>
             <select id="activityCategory" name="categoryId">
               <option value="">未分类</option>
+            </select>
+          </label>
+
+          <label class="field field-full" id="activityProjectField">
+            <span>长期项目 <small>选填</small></span>
+            <select id="activityProject" name="projectId">
+              <option value="">不属于长期项目</option>
+            </select>
+          </label>
+          <label class="field field-full" id="activityProjectPhaseField">
+            <span>所属阶段 <small>选填</small></span>
+            <select id="activityProjectPhase" name="projectPhaseId">
+              <option value="">不指定阶段</option>
             </select>
           </label>
 
@@ -1013,8 +1153,20 @@
                 />
                 <span>本次及以后</span>
               </label>
+              <label>
+                <input type="radio" name="editScope" value="series" />
+                <span>整个系列</span>
+              </label>
             </div>
           </div>
+
+          <label class="field field-full" id="scheduleRepeatTypeField">
+            <span>重复规则</span>
+            <select id="scheduleRepeatType">
+              <option value="days">每 N 天</option>
+              <option value="weekly">按星期重复</option>
+            </select>
+          </label>
 
           <div class="field field-full" id="repeatModeField">
             <span class="field-label">重复方式</span>
@@ -1052,6 +1204,30 @@
               <i>天</i>
             </span>
           </label>
+          <div class="field field-full" id="weeklyRepeatField" hidden>
+            <span class="field-label">重复星期</span>
+            <div class="weekly-day-options">
+              <label><input type="checkbox" name="weeklyDay" value="0" /><span>一</span></label>
+              <label><input type="checkbox" name="weeklyDay" value="1" /><span>二</span></label>
+              <label><input type="checkbox" name="weeklyDay" value="2" /><span>三</span></label>
+              <label><input type="checkbox" name="weeklyDay" value="3" /><span>四</span></label>
+              <label><input type="checkbox" name="weeklyDay" value="4" /><span>五</span></label>
+              <label><input type="checkbox" name="weeklyDay" value="5" /><span>六</span></label>
+              <label><input type="checkbox" name="weeklyDay" value="6" /><span>日</span></label>
+            </div>
+          </div>
+          <label class="field" id="repeatEveryWeeksField" hidden>
+            <span>重复间隔</span>
+            <span class="input-with-suffix">
+              <input id="repeatEveryWeeks" type="number" min="1" max="4" value="1" />
+              <i>周</i>
+            </span>
+          </label>
+          <label class="field" id="repeatEndDateField" hidden>
+            <span>重复截止</span>
+            <input id="repeatEndDate" type="date" />
+          </label>
+          <p class="review-privacy-note" id="batchFormRepeatNote" hidden></p>
 
           <label class="field" id="repeatCountField">
             <span>重复次数</span>
@@ -1149,6 +1325,14 @@
           </button>
           <button
             class="secondary-button"
+            id="skipOccurrenceButton"
+            type="button"
+            hidden
+          >
+            跳过本次
+          </button>
+          <button
+            class="secondary-button"
             id="archiveEventButton"
             type="button"
             hidden
@@ -1233,14 +1417,14 @@
 
     <dialog class="confirm-dialog" id="overrideDiscardDialog">
       <div class="confirm-sheet">
-        <h2>部分单次调整将失效</h2>
+        <h2 id="overrideDiscardTitle">确认活动修改</h2>
         <p id="overrideDiscardMessage"></p>
         <div class="confirm-actions">
           <button class="secondary-button" id="cancelOverrideDiscardButton" type="button">
-            返回检查
+            返回调整
           </button>
           <button class="danger-solid-button" id="confirmOverrideDiscardButton" type="button">
-            继续修改
+            确认保存
           </button>
         </div>
       </div>
@@ -1520,6 +1704,162 @@
       </div>
     </dialog>
 
+    <dialog class="event-dialog" id="projectDialog">
+      <form class="sheet" id="projectForm">
+        <div class="sheet-header">
+          <div>
+            <p class="sheet-kicker">长期项目</p>
+            <h2 id="projectDialogTitle">新建项目</h2>
+          </div>
+          <button class="close-button" id="closeProjectDialog" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="form-fields">
+          <label class="field field-full">
+            <span>项目名称</span>
+            <input id="projectTitle" maxlength="80" required />
+          </label>
+          <label class="field field-full">
+            <span>简介 <small>选填</small></span>
+            <textarea id="projectDescription" rows="3" maxlength="500"></textarea>
+          </label>
+          <label class="field field-full">
+            <span>开始日期</span>
+            <input id="projectStartedOn" type="date" required />
+          </label>
+          <label class="field field-full">
+            <span>状态</span>
+            <select id="projectStatus">
+              <option value="active">进行中</option>
+              <option value="completed">已完成</option>
+            </select>
+          </label>
+        </div>
+        <div class="sheet-actions">
+          <button class="secondary-button" id="cancelProjectButton" type="button">取消</button>
+          <button class="primary-button" type="submit">保存项目</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="event-dialog" id="projectUpdateDialog">
+      <form class="sheet" id="projectUpdateForm">
+        <div class="sheet-header">
+          <div>
+            <p class="sheet-kicker">项目进展</p>
+            <h2 id="projectUpdateDialogTitle">记录进展</h2>
+          </div>
+          <button class="close-button" id="closeProjectUpdateDialog" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="form-fields">
+          <label class="field field-full">
+            <span>记录日期</span>
+            <input id="projectUpdateDate" type="date" required />
+          </label>
+          <label class="field field-full">
+            <span>标题 <small>选填</small></span>
+            <input id="projectUpdateTitle" maxlength="80" />
+          </label>
+          <label class="field field-full">
+            <span>进展正文</span>
+            <textarea id="projectUpdateContent" rows="8" maxlength="5000" required></textarea>
+          </label>
+          <label class="field field-full">
+            <span>感想 <small>选填</small></span>
+            <textarea id="projectUpdateReflection" rows="3" maxlength="5000"></textarea>
+          </label>
+          <label class="field field-full">
+            <span>下一阶段计划 <small>选填</small></span>
+            <textarea id="projectUpdateNextSteps" rows="3" maxlength="5000"></textarea>
+          </label>
+        </div>
+        <div class="sheet-actions">
+          <button class="secondary-button" id="cancelProjectUpdateButton" type="button">取消</button>
+          <button class="primary-button" type="submit">保存进展</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="event-dialog" id="projectPhaseDialog">
+      <form class="sheet" id="projectPhaseForm">
+        <div class="sheet-header">
+          <div><p class="sheet-kicker">计划阶段</p><h2 id="projectPhaseDialogTitle">新增阶段</h2></div>
+          <button class="close-button" id="closeProjectPhaseDialog" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="form-fields">
+          <label class="field field-full">
+            <span>阶段名称</span>
+            <input id="projectPhaseTitle" maxlength="80" required />
+          </label>
+          <label class="field field-full">
+            <span>说明 <small>选填</small></span>
+            <textarea id="projectPhaseDescription" rows="3" maxlength="500"></textarea>
+          </label>
+          <label class="field">
+            <span>开始日期</span>
+            <input id="projectPhaseStartDate" type="date" required />
+          </label>
+          <label class="field">
+            <span>目标结束日期</span>
+            <input id="projectPhaseEndDate" type="date" required />
+          </label>
+          <div class="field field-full">
+            <div class="section-heading">
+              <span class="field-label">阶段里程碑</span>
+              <button class="text-button" id="addPhaseMilestoneButton" type="button">添加里程碑</button>
+            </div>
+            <div id="projectPhaseMilestones" class="project-phase-milestone-editor"></div>
+          </div>
+        </div>
+        <div class="sheet-actions">
+          <button class="secondary-button" id="cancelProjectPhaseButton" type="button">取消</button>
+          <button class="primary-button" type="submit">保存阶段</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="event-dialog" id="projectMilestoneDialog">
+      <form class="sheet" id="projectMilestoneForm">
+        <div class="sheet-header">
+          <div><p class="sheet-kicker">硬性节点</p><h2 id="projectMilestoneDialogTitle">新增里程碑</h2></div>
+          <button class="close-button" id="closeProjectMilestoneDialog" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="form-fields">
+          <label class="field field-full">
+            <span>里程碑名称</span>
+            <input id="projectMilestoneTitle" maxlength="80" required />
+          </label>
+          <label class="field field-full">
+            <span>所属阶段</span>
+            <select id="projectMilestonePhase"></select>
+          </label>
+          <label class="field field-full">
+            <span>目标日期</span>
+            <input id="projectMilestoneTargetDate" type="date" required />
+          </label>
+          <label class="field field-full">
+            <span>完成标准 <small>选填</small></span>
+            <textarea id="projectMilestoneCriteria" rows="3" maxlength="1000"></textarea>
+          </label>
+        </div>
+        <div class="sheet-actions">
+          <button class="secondary-button" id="cancelProjectMilestoneButton" type="button">取消</button>
+          <button class="primary-button" type="submit">保存里程碑</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="confirm-dialog" id="projectMemberDialog">
+      <div class="confirm-sheet">
+        <h2>加入已有活动</h2>
+        <p>只列出尚未加入其他项目的活动。</p>
+        <div id="projectMemberOptions" class="project-member-options"></div>
+        <div class="confirm-actions">
+          <button class="secondary-button" id="cancelProjectMemberButton" type="button">取消</button>
+          <button class="primary-button" id="confirmProjectMemberButton" type="button">加入项目</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog class="confirm-dialog" id="migrationDialog">
       <div class="migration-sheet">
         <div class="account-header">
@@ -1626,7 +1966,7 @@
       <div class="confirm-sheet review-export-sheet">
         <div class="account-header">
           <div>
-            <p class="sheet-kicker">Markdown 回顾册</p>
+            <p class="sheet-kicker">回顾册与项目进展</p>
             <h2>导出回顾</h2>
           </div>
           <button
@@ -1658,6 +1998,16 @@
           <label>
             <input type="radio" name="reviewExportScope" value="year" />
             <span><strong>本年度</strong><small id="reviewExportYearRange"></small></span>
+          </label>
+        </div>
+        <div class="review-export-options">
+          <label>
+            <input type="radio" name="reviewExportFormat" value="xlsx" checked />
+            <span><strong>XLSX 表格</strong><small>多工作表，适合在 Excel / WPS 阅读</small></span>
+          </label>
+          <label>
+            <input type="radio" name="reviewExportFormat" value="md" />
+            <span><strong>Markdown</strong><small>纯文本，适合长期存档</small></span>
           </label>
         </div>
         <p class="review-export-count" id="reviewExportCount"></p>
@@ -1813,6 +2163,18 @@
           <label class="field field-full">
             <span>备注 <small>选填</small></span>
             <textarea id="focusFlowNotes" maxlength="500" rows="2" placeholder="补充流程说明"></textarea>
+          </label>
+          <label class="field field-full">
+            <span>长期项目 <small>选填</small></span>
+            <select id="focusFlowProject">
+              <option value="">不属于长期项目</option>
+            </select>
+          </label>
+          <label class="field field-full">
+            <span>所属阶段 <small>选填</small></span>
+            <select id="focusFlowProjectPhase">
+              <option value="">不指定阶段</option>
+            </select>
           </label>
           <div class="field field-full">
             <span class="field-label">添加步骤</span>

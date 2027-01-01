@@ -1,13 +1,13 @@
 {
-  "versionCode": 13,
-  "versionName": "0.6.3",
+  "versionCode": 18,
+  "versionName": "0.7.4",
   "apkUrl": "https://github.com/snow-wind-114/daily-route/releases/latest/download/daily-route.apk",
-  "releaseUrl": "https://github.com/snow-wind-114/daily-route/releases/tag/v0.6.3",
+  "releaseUrl": "https://github.com/snow-wind-114/daily-route/releases/tag/v0.7.4",
   "notes": [
-    "专注运行页新增白名单应用入口",
-    "单次专注项目新增只读月历入口",
-    "月历按天记录专注时间和完成次数",
-    "保留 v0.6.2 锁机、连续计时和壁纸修复",
-    "保持 v6 存储和备份格式不变"
+    "批量安排改为暂存后统一设置重复并最终加入",
+    "批量悬浮面板支持移动且自动返回下一时间格",
+    "项目二级页面只显示当前项目相关内容",
+    "统一图标、导航、卡片和批量时间格状态",
+    "保持 v9 存储和备份格式不变"
   ]
 }

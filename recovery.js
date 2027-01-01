@@ -11,6 +11,7 @@ import {
   normalizeReviewReminder,
   removeReviewsBeforeYear,
 } from "./review.js";
+import { normalizeProjectState } from "./projects.js";
 
 export const RECOVERY_STORAGE_KEY = "daily-route.recovery.v1";
 export const LAST_EXPORT_STORAGE_KEY = "daily-route.last-export.v1";
@@ -59,6 +60,7 @@ export function readRecoveryPoints(storage = localStorage) {
         reviewEntries: normalizeReviewEntries(point.reviewEntries),
         reviewReminder: normalizeReviewReminder(point.reviewReminder),
         ...normalizeFocusState(point),
+        ...normalizeProjectState(point),
       };
     })
     .filter((point) => point?.id && point.createdAt);
@@ -83,6 +85,7 @@ export function addRecoveryPoint(
   const normalizedCategories = normalizeCategories(state.categories);
   const normalizedReviews = normalizeReviewEntries(state.reviewEntries);
   const normalizedFocus = normalizeFocusState(state);
+  const normalizedProjects = normalizeProjectState(state);
   const signature = JSON.stringify({
     events: normalizedEvents,
     categories: normalizedCategories,
@@ -91,6 +94,11 @@ export function addRecoveryPoint(
     focusFlows: normalizedFocus.focusFlows,
     focusQuotes: normalizedFocus.focusQuotes,
     focusWallpapers: normalizedFocus.focusWallpapers,
+    projects: normalizedProjects.projects,
+    projectUpdates: normalizedProjects.projectUpdates,
+    projectPhases: normalizedProjects.projectPhases,
+    projectMilestones: normalizedProjects.projectMilestones,
+    projectFocusRuns: normalizedProjects.projectFocusRuns,
   });
   const current = readRecoveryPoints(storage);
   const currentSignature = current[0]
@@ -102,6 +110,11 @@ export function addRecoveryPoint(
         focusFlows: current[0].focusFlows,
         focusQuotes: current[0].focusQuotes,
         focusWallpapers: current[0].focusWallpapers,
+        projects: current[0].projects,
+        projectUpdates: current[0].projectUpdates,
+        projectPhases: current[0].projectPhases,
+        projectMilestones: current[0].projectMilestones,
+        projectFocusRuns: current[0].projectFocusRuns,
       })
     : null;
   if (currentSignature === signature) {
@@ -120,6 +133,7 @@ export function addRecoveryPoint(
     reviewEntries: normalizedReviews,
     reviewReminder: normalizeReviewReminder(state.reviewReminder),
     ...normalizedFocus,
+    ...normalizedProjects,
   };
   const updated = [point, ...current].slice(0, MAX_RECOVERY_POINTS);
   storage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(updated));

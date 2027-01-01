@@ -8,17 +8,18 @@ import {
   normalizeReviewEntries,
   normalizeReviewReminder,
 } from "./review.js";
+import { normalizeProjectState } from "./projects.js";
 
 export const BACKUP_FORMAT = "daily-route-backup";
-export const BACKUP_VERSION = 6;
+export const BACKUP_VERSION = 9;
 export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([
-  1, 2, 3, 4, 5, 6,
+  1, 2, 3, 4, 5, 6, 7, 8, 9,
 ]);
 
 export function createBackup(
   events,
   {
-    appVersion = "0.6.0",
+    appVersion = "0.7.0",
     categories = emptyCategories(),
     yearMigrationCompletedFor = new Date().getFullYear(),
     reviewEntries = [],
@@ -27,6 +28,11 @@ export function createBackup(
     focusFlows = [],
     focusQuotes = [],
     focusWallpapers = [],
+    projects = [],
+    projectUpdates = [],
+    projectPhases = [],
+    projectMilestones = [],
+    projectFocusRuns = [],
     now = new Date(),
   } = {},
 ) {
@@ -38,6 +44,13 @@ export function createBackup(
     focusQuotes,
     focusWallpapers,
     focusPassword: null,
+  });
+  const projectState = normalizeProjectState({
+    projects,
+    projectUpdates,
+    projectPhases,
+    projectMilestones,
+    projectFocusRuns,
   });
   return {
     format: BACKUP_FORMAT,
@@ -56,6 +69,16 @@ export function createBackup(
     focusFlows: focus.focusFlows,
     focusQuotes: focus.focusQuotes,
     focusWallpapers: focus.focusWallpapers,
+    projectCount: projectState.projects.length,
+    projects: projectState.projects,
+    projectUpdateCount: projectState.projectUpdates.length,
+    projectUpdates: projectState.projectUpdates,
+    projectPhaseCount: projectState.projectPhases.length,
+    projectPhases: projectState.projectPhases,
+    projectMilestoneCount: projectState.projectMilestones.length,
+    projectMilestones: projectState.projectMilestones,
+    projectFocusRunCount: projectState.projectFocusRuns.length,
+    projectFocusRuns: projectState.projectFocusRuns,
   };
 }
 
@@ -75,11 +98,37 @@ export function parseBackup(text) {
   ) {
     throw new Error("备份文件格式或版本不受支持");
   }
-
   const migrateFromV5 = payload.version < 6;
-  const events = normalizeActivities(payload.events).map((activity) =>
-    migrateFromV5 ? { ...activity, categoryId: null } : activity,
-  );
+  const projectState =
+    Number(payload.version) >= 7
+      ? normalizeProjectState(payload)
+      : normalizeProjectState({});
+  const projectIds = new Set(projectState.projects.map((item) => item.id));
+  const phaseIds = new Set(projectState.projectPhases.map((item) => item.id));
+  if (
+    payload.projectPhaseCount !== undefined &&
+    Number(payload.projectPhaseCount) !== projectState.projectPhases.length
+  ) throw new Error("备份项目阶段数量校验失败");
+  if (
+    payload.projectMilestoneCount !== undefined &&
+    Number(payload.projectMilestoneCount) !== projectState.projectMilestones.length
+  ) throw new Error("备份项目里程碑数量校验失败");
+  if (
+    payload.projectFocusRunCount !== undefined &&
+    Number(payload.projectFocusRunCount) !== projectState.projectFocusRuns.length
+  ) throw new Error("备份项目专注数量校验失败");
+  const events = normalizeActivities(payload.events).map((activity) => ({
+    ...activity,
+    categoryId: migrateFromV5 ? null : activity.categoryId,
+    projectId:
+      Number(payload.version) >= 7 && projectIds.has(activity.projectId)
+        ? activity.projectId
+        : null,
+    projectPhaseId:
+      phaseIds.has(activity.projectPhaseId)
+        ? activity.projectPhaseId
+        : null,
+  }));
   if (events.length !== payload.events.length) {
     throw new Error("备份中包含无法识别的活动");
   }
@@ -111,6 +160,19 @@ export function parseBackup(text) {
   ) {
     throw new Error("备份专注项目数量校验失败");
   }
+  if (
+    payload.projectCount !== undefined &&
+    Number(payload.projectCount) !== projectState.projects.length
+  ) {
+    throw new Error("备份长期项目数量校验失败");
+  }
+  if (
+    payload.projectUpdateCount !== undefined &&
+    Number(payload.projectUpdateCount) !==
+      projectState.projectUpdates.length
+  ) {
+    throw new Error("备份项目进展数量校验失败");
+  }
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -134,6 +196,7 @@ export function parseBackup(text) {
     reviewEntries,
     reviewReminder: normalizeReviewReminder(payload.reviewReminder),
     ...focus,
+    ...projectState,
   };
 }
 

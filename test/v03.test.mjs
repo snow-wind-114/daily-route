@@ -277,7 +277,7 @@ test("backup v1 remains importable and v6 omits account credentials", () => {
   const v2 = createBackup([event], {
     now: new Date("2026-11-15T00:00:00.000Z"),
   });
-  assert.equal(v2.version, 6);
+  assert.equal(v2.version, 9);
   assert.equal(JSON.stringify(v2).includes("passwordHash"), false);
 
   const v1 = {
@@ -371,7 +371,10 @@ test("notification sync separates plugin notices from native alarm jobs", async 
     reminderMode: "alarm",
     repeatCount: 1,
   });
-  const status = await syncScheduledNotifications([notice, alarm]);
+  const status = await syncScheduledNotifications([notice, alarm], {
+    startDate: "2026-11-30",
+    now: new Date("2026-11-30T12:00:00+08:00"),
+  });
   const regular = scheduled.find((item) => item.title === "普通通知");
 
   assert.equal(status.scheduled, 2);
@@ -404,7 +407,10 @@ test("alarm sync downgrades when exact alarm access is denied", async () => {
       date: "2026-12-01",
       repeatCount: 1,
     }),
-  ]);
+  ], {
+    startDate: "2026-11-30",
+    now: new Date("2026-11-30T12:00:00+08:00"),
+  });
   assert.equal(status.downgraded, 1);
   assert.equal(scheduled[0].isExactNotification, false);
   assert.equal(scheduled[0].extra.exact, false);
@@ -440,7 +446,10 @@ test("blocked alarm channel falls back to the normal notification channel", asyn
       date: "2026-12-01",
       repeatCount: 1,
     }),
-  ]);
+  ], {
+    startDate: "2026-11-30",
+    now: new Date("2026-11-30T12:00:00+08:00"),
+  });
   assert.equal(status.downgraded, 1);
   assert.equal(scheduled[0].channelId, "daily-route-notifications-v1");
   assert.equal(scheduled[0].isExactNotification, false);

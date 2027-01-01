@@ -4,8 +4,8 @@
 
 ## 版本与发布地址
 
-- 当前版本：`v0.6.3`
-- Android：`versionCode=13`、`versionName=0.6.3`
+- 当前版本：`v0.7.4`
+- Android：`versionCode=18`、`versionName=0.7.4`
 - 版本日期：`2026-11-26`
 - 网页：<https://snow-wind-114.github.io/daily-route/>
 - 固定 APK：
@@ -30,6 +30,11 @@
 
 | 版本 | 日期 | 内容 |
 |---|---|---|
+| `v0.7.4` | 2026-11-26 | 批量安排暂存与悬浮面板、最终统一重复确认、项目二级信息去重 |
+| `v0.7.3` | 2026-11-26 | 连续批量选格、显示时间范围、项目二级信息去重和图标排版整理 |
+| `v0.7.2` | 2026-11-26 | 项目二级工作区、阶段内里程碑、每周重复与 30 分钟批量排期 |
+| `v0.7.1` | 2026-11-26 | 独立项目页、阶段与里程碑、自动进展摘要和项目周期专注统计 |
+| `v0.7.0` | 2026-11-26 | 定期活动编辑预览与整个系列、长期项目、项目进展和 XLSX 回顾导出 |
 | `v0.6.3` | 2026-11-26 | 专注运行页白名单入口、单次项目只读月历和每日专注历史 |
 | `v0.6.2` | 2026-11-23 | Android 专注锁机与白名单、息屏续算、手动暂停、完成通知和壁纸保持 |
 | `v0.6.1` | 2026-11-23 | 修复移动端活动多选、专注滚动、教程遮挡和壁纸预览 |
@@ -46,18 +51,16 @@
 
 ### 最近验证
 
-- `node --test`：83 项通过。
-- `node --check`、脚本语法与统一版本检查：通过，版本为 `v0.6.3 (13)`。
+- `node --test`：102 项通过，覆盖项目二级导航、阶段内里程碑、周重复、批量时格与 v9。
+- `node --check`、脚本语法与统一版本检查：通过，版本为 `v0.7.4 (18)`。
 - Android `testDebugUnitTest`：通过，包含专注锁机包名策略测试。
-- Android Debug/Release 构建：通过，`versionCode=13`、`versionName=0.6.3`。
+- Android Debug/Release 构建：通过，`versionCode=18`、`versionName=0.7.4`。
 - Release APK：v2 签名通过，证书 SHA-256 仍为 `81af0bc6dad4481ca886befff7e4dd5d87e5fde9e3ec6c7a4fe24a686f91b1ab`。
-- Release APK SHA-256：`23C3F4B160FF92E284761BA00B6211B0E6BD08B60F0C58BF928BF5A0C42D504F`。
+- Release APK SHA-256：`A4969DF958B5575888487680202C5124E5C13FA2342176A7154D21169AC84FDF`。
 - Release 权限：INTERNET、VIBRATE、RECEIVE_BOOT_COMPLETED、WAKE_LOCK、POST_NOTIFICATIONS、SCHEDULE_EXACT_ALARM；另有 AndroidX 生成的包内动态接收器权限。
-- 无头 Edge 390×844 与 320px：项目操作顺序为“开始、编辑、月历、删除”，月历只读且显示当天秒数；原有专注连续计时、暂停、壁纸和导航检查继续通过。
-- Android 模拟器：v0.6.2 覆盖安装 v0.6.3 后账户、活动、累计时间、白名单 Chrome、回顾和壁纸数据保留；最终 APK 可继续覆盖安装。
-- 白名单应用入口：专注运行页显示“白名单应用”，打开面板后可启动 Chrome；专注计时保持运行。
-- 项目月历：Android 对话框显示 42 格月份、当天记录“2分”、月份汇总“1天有记录·2分钟·0次完成”，没有编辑控件。
-- 历史兼容：旧累计时间继续保留，月历只从 v0.6.3 新记录开始显示，不虚构旧日期。
+- 无头 Edge 390×844 与 320px：连续矩形、暂存后统一提交、悬浮重复面板、9:00–17:00 显示范围、项目二级导航和图标布局通过，无横向溢出或页面异常。
+- 离线 XLSX：ZIP/OOXML 可解包，四张工作表、中文与换行内容有效。
+- Android 模拟器：v0.7.3 覆盖安装 v0.7.4 成功，最终 APK 可正常启动，未发现未捕获脚本异常。
 
 ## 产品边界
 
@@ -101,7 +104,9 @@ index.html
       -> drafts.js（三类新建活动草稿）
       -> focus.js（专注项目、流程、累计、密码和运行会话）
       -> focus-assets.js（本机 IndexedDB 壁纸）
-      -> review.js（今年回顾、活动摘要、Markdown 回顾册和跨年清理）
+      -> review.js（今年回顾、活动摘要和回顾册模型）
+      -> xlsx.js（离线生成四工作表 XLSX）
+      -> projects.js（跨年度项目、成员关系校验和项目进展）
       -> schedule.js（重复、暂停、单次调整、冲突等领域规则）
       -> date-utils.js（日期时间纯函数）
       -> account.js（PBKDF2 账户）
@@ -141,11 +146,11 @@ android/
 daily-route.storage.v1
 ```
 
-网页 payload 版本升级为 6，但存储键和网址不得改变。读取时兼容旧活动，并补充全局分类、回顾、专注和年度迁移状态：
+网页 payload 版本升级为 9，但存储键和网址不得改变。读取时兼容旧活动，并补充全局分类、回顾、专注、长期项目和年度迁移状态：
 
 ```js
 {
-  version: 6,
+  version: 9,
   events: [],
   categories: [],
   yearMigrationCompletedFor: 2026,
@@ -155,26 +160,35 @@ daily-route.storage.v1
   focusFlows: [],
   focusQuotes: [],
   focusWallpapers: [],
-  focusPassword: null
+  focusPassword: null,
+  projects: [],
+  projectUpdates: []
+  ,
+  projectPhases: [],
+  projectMilestones: [],
+  projectFocusRuns: []
 }
 ```
 
 安卓当前键：
 
 ```text
-daily-route.storage.v6
+daily-route.storage.v9
 ```
 
 旧键：
 
 ```text
+daily-route.storage.v8
+daily-route.storage.v7
+daily-route.storage.v6
 daily-route.storage.v5
 daily-route.storage.v4
 daily-route.storage.v3
 daily-route.storage.v2
 ```
 
-启动时先读 v6；不存在时依次读取 v5、v4、v3、v2，归一化后写入 v6。旧键暂时保留为一次性恢复副本但不再作为事实来源。不得删除或改名 v6 键，除非同时实现明确迁移。
+启动时先读 v9；不存在时依次读取 v8、v7、v6、v5、v4、v3、v2，归一化后写入 v9。旧键暂时保留为一次性恢复副本但不再作为事实来源。不得删除或改名 v9 键，除非同时实现明确迁移。
 
 - v5 及更早状态升级时直接清空旧分类定义，并把所有活动 `categoryId` 设为 `null`。
 - v1–v5 JSON 备份中的分类同样忽略；v6 备份才读取统一分类。
@@ -241,6 +255,15 @@ daily-route.storage.v2
 
 所有读取必须经过 `normalizeActivity()`；定期活动再经过 `normalizeSeries()`。旧 `reminderEnabled: true/false` 分别迁移为普通通知/不提醒。
 
+## 长期项目
+
+- 项目跨年度存在，保存名称、简介、开始日期、状态、创建和修改时间；状态只有“进行中”和“已完成”。
+- 每个活动最多通过一个可空的 `projectId` 归属一个项目；项目只引用活动，不复制活动。
+- 项目进展保存日期、可选标题、正文及时间，不要求每日填写，不创建提醒；日期不能晚于填写当天。
+- 项目详情按年份查看成员并可加入当前年份尚未归属其他项目的活动；活动仍正常出现在今天、本周和本月。
+- 删除项目只解除成员关系并删除进展，不删除活动；完成项目不自动归档或完成成员。
+- 年度迁移复制定期和打卡时保留 `projectId`，项目本身不重复创建。
+
 ## 每日回顾
 
 回顾每个日期最多一条，仅保存当前自然年：
@@ -267,11 +290,13 @@ daily-route.storage.v2
 - 首次保存时冻结 `activitySnapshot`，后续修改文字不得替换快照。
 - 三段文字全部为空时删除当天记录。
 - 回顾正文本地明文保存，进入 JSON 备份与恢复点，账户密码不加密正文。
-- 回顾可导出选中日期所在周、月或年度；周从周一开始，内容只包含已保存回顾。
-- 12 月在回顾页显示年度导出提醒；网页和安卓都支持 Markdown 导出。
+- 回顾可导出选中日期所在周、月或年度；周从周一开始，默认 XLSX，也可选择 Markdown。
+- XLSX 固定包含概览、每日回顾、活动明细和项目进展四个工作表，加入冻结首行、筛选、列宽和换行。
+- 项目进展按记录日期纳入范围，即使当天没有写每日回顾也可导出；没有回顾和项目进展时不生成文件。
+- 12 月在回顾页显示年度导出提醒；跨年最终归档默认导出 XLSX。
 - 跨年清理在 1 月首次启动或恢复时执行最终提示，不得在 12 月尚未结束今年记录时清理。
 - 只有成功生成文件且用户确认已保存，或用户二次确认放弃后，才可清除旧回顾及恢复点中的旧回顾。
-- Markdown 回顾册只输出有总结、感想或灵感的日期。
+- 每日回顾工作表只输出有总结、感想或灵感的日期；Markdown 使用相同范围规则。
 
 ## 活动草稿
 
@@ -466,8 +491,8 @@ newStart < existingEnd && newEnd > existingStart
 ```json
 {
   "format": "daily-route-backup",
-  "version": 6,
-  "appVersion": "0.6.3",
+  "version": 9,
+  "appVersion": "0.7.0",
   "exportedAt": "ISO timestamp",
   "eventCount": 0,
   "yearMigrationCompletedFor": 2026,
@@ -480,14 +505,19 @@ newStart < existingEnd && newEnd > existingStart
   "focusProjects": [],
   "focusFlows": [],
   "focusQuotes": [],
-  "focusWallpapers": []
+  "focusWallpapers": [],
+  "projectCount": 0,
+  "projects": [],
+  "projectUpdateCount": 0,
+  "projectUpdates": []
 }
 ```
 
 规则：
 
-- 新导出使用版本 6。
-- 解析器继续接受版本 1–6；旧活动按定期活动读取，旧打卡自动补默认提醒字段，旧备份回顾和专注默认为空。
+- 新导出使用版本 9。
+- 解析器继续接受版本 1–9；旧活动按定期活动读取，旧打卡自动补默认提醒字段，旧备份新增项目计划和周重复字段默认为空。
+- v7 备份包含项目、项目进展和有效活动归属；旧版本的 `projectId` 不会导入。
 - v1–v5 备份中的旧分类忽略，活动导入为未分类。
 - 备份包含统一分类、年度迁移完成年份、专注定义、累计值和语句，不包含登录状态。
 - 备份绝不包含账户名、账户密码哈希、盐、专注密码哈希、壁纸图片或会话状态。
@@ -537,8 +567,8 @@ newStart < existingEnd && newEnd > existingStart
 ## Android 工程与构建
 
 - 包名：`com.snowwind114.dailyroute`
-- `versionCode`：13
-- `versionName`：0.6.3
+- `versionCode`：18
+- `versionName`：0.7.4
 - JDK：`E:\Android\Android Studio\jbr`
 - SDK：`C:\Users\Administrator\AppData\Local\Android\Sdk`
 - Gradle：8.14.3
@@ -584,6 +614,7 @@ android/keystore.properties
 - 打卡每日提醒默认值、成组规则、已打卡/暂停/归档跳过。
 - 全局分类、同名去重、跨类型使用和分类删除后的未分类回退。
 - 单次调整移动、原日期跳过和提醒身份稳定。
+- “仅本次”“本次及以后”“整个系列”的受影响发生、失效调整确认和保存后刷新。
 - 暂停不消耗次数、恢复周期和暂停不占用。
 - 后续编辑保留匹配调整、丢弃不匹配调整。
 - 旧提醒字段迁移、v2–v5 -> v6 存储迁移和旧分类清空。
@@ -595,6 +626,8 @@ android/keystore.properties
 - 定期永久删除确认、归档恢复编辑和恢复后自动归档保护。
 - 更新清单校验、HTTPS 和版本比较。
 - 回顾单日唯一、首次保存冻结、空记录删除、Markdown 内容与跨年恢复点清理。
+- XLSX 四工作表、日期范围、项目进展、换行内容和有效 ZIP/OOXML 结构。
+- 长期项目单归属、删除不删活动、进展增删改、年度迁移复制归属和 v6→v7 保留。
 - 每日回顾普通通知重复计划、开关取消和通知点击跳转。
 - 回顾周/月/年范围、空范围、迁移候选、暂停恢复、待办排除和 12 月迁移提醒。
 - 三类活动草稿独立存取、删除和过期恢复。
@@ -654,3 +687,4 @@ git status
 - 只记录待办/打卡完成和归档，不提供用时、图表或统计。
 - 不提供云备份、自动外部备份或静默自动更新。
 - 闹钟不是全屏闹钟，不绕过勿扰模式。
+- v6→v7 保留现有数据，只增加长期项目、项目进展和活动 `projectId`。

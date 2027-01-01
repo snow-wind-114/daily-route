@@ -3,12 +3,15 @@ import {
   diffCalendarDays,
   isISODate,
   isWithinWindow,
+  mondayBasedWeekday,
+  parseISODate,
   timeToMinutes,
 } from "./date-utils.js";
 
 export const STORAGE_VERSION = 2;
 export const MAX_REPEAT_EVERY = 14;
 export const MAX_REPEAT_COUNT = 20;
+export const MAX_REPEAT_EVERY_WEEKS = 4;
 export const OCCUPANCY_SLOT_MINUTES = 120;
 export const DEFAULT_REMINDER_MINUTES = 5;
 export const MAX_REMINDER_MINUTES = 1440;
@@ -101,6 +104,36 @@ function normalizeOverrides(rawOverrides) {
   );
 }
 
+export function normalizeSkippedOccurrences(rawSkipped) {
+  const byDate = new Map();
+  for (const raw of Array.isArray(rawSkipped) ? rawSkipped : []) {
+    const occurrenceDate =
+      typeof raw === "string" ? raw : raw?.occurrenceDate;
+    if (!isISODate(occurrenceDate)) {
+      continue;
+    }
+    const skippedAt =
+      typeof raw?.skippedAt === "string" &&
+      !Number.isNaN(Date.parse(raw.skippedAt))
+        ? raw.skippedAt
+        : new Date().toISOString();
+    byDate.set(occurrenceDate, { occurrenceDate, skippedAt });
+  }
+  return [...byDate.values()].sort((left, right) =>
+    left.occurrenceDate.localeCompare(right.occurrenceDate),
+  );
+}
+
+function normalizeWeeklyDays(rawDays) {
+  return [...new Set(
+    (Array.isArray(rawDays) ? rawDays : [])
+      .map(Number)
+      .filter(
+        (day) => Number.isInteger(day) && day >= 0 && day <= 6,
+      ),
+  )].sort((left, right) => left - right);
+}
+
 export function normalizePauses(rawPauses) {
   if (!Array.isArray(rawPauses)) {
     return [];
@@ -167,6 +200,19 @@ export function normalizeSeries(raw) {
       : integerInRange(raw.repeatCount, 1, MAX_REPEAT_COUNT);
   const startMinutes = timeToMinutes(raw.startTime);
   const endMinutes = timeToMinutes(raw.endTime);
+  const repeatMode = raw.repeatMode === "weekly" ? "weekly" : "days";
+  const weeklyDays = normalizeWeeklyDays(raw.weeklyDays);
+  const repeatEveryWeeks = integerInRange(
+    raw.repeatEveryWeeks,
+    1,
+    MAX_REPEAT_EVERY_WEEKS,
+  );
+  const repeatEndDate =
+    isISODate(raw.repeatEndDate) &&
+    raw.repeatEndDate >= raw.date &&
+    raw.repeatEndDate.slice(0, 4) === raw.date?.slice(0, 4)
+      ? raw.repeatEndDate
+      : null;
 
   if (
     !title ||
@@ -175,7 +221,11 @@ export function normalizeSeries(raw) {
     endMinutes === null ||
     endMinutes <= startMinutes ||
     repeatEvery === null ||
-    (raw.repeatCount !== null && repeatCount === null)
+    (repeatMode === "days" && raw.repeatCount !== null && repeatCount === null) ||
+    (repeatMode === "weekly" &&
+      (weeklyDays.length === 0 ||
+        repeatEveryWeeks === null ||
+        !repeatEndDate))
   ) {
     return null;
   }
@@ -195,7 +245,13 @@ export function normalizeSeries(raw) {
     startTime: raw.startTime,
     endTime: raw.endTime,
     repeatEvery,
-    repeatCount,
+    repeatMode,
+    repeatCount: repeatMode === "weekly" ? null : repeatCount,
+    weeklyDays: repeatMode === "weekly" ? weeklyDays : [],
+    repeatEveryWeeks:
+      repeatMode === "weekly" ? repeatEveryWeeks : 1,
+    repeatEndDate:
+      repeatEndDate,
     notes: typeof raw.notes === "string" ? raw.notes.slice(0, 500) : "",
     reminderMode: normalizeReminderMode(
       raw.reminderMode,
@@ -205,11 +261,20 @@ export function normalizeSeries(raw) {
       raw.reminderMinutesBefore,
     ),
     occurrenceOverrides: normalizeOverrides(raw.occurrenceOverrides),
+    skippedOccurrences: normalizeSkippedOccurrences(raw.skippedOccurrences),
     pauses: normalizePauses(raw.pauses),
     endBefore,
     categoryId:
       typeof raw.categoryId === "string" && raw.categoryId
         ? raw.categoryId
+        : null,
+    projectId:
+      typeof raw.projectId === "string" && raw.projectId
+        ? raw.projectId
+        : null,
+    projectPhaseId:
+      typeof raw.projectPhaseId === "string" && raw.projectPhaseId
+        ? raw.projectPhaseId
         : null,
     year:
       Number.isInteger(Number(raw.year)) &&
@@ -266,6 +331,24 @@ export function validateActivityInput(
     return "重复次数必须是 1–20 次或无限次";
   }
 
+  if (input.repeatMode === "weekly") {
+    if (normalizeWeeklyDays(input.weeklyDays).length === 0) {
+      return "每周重复至少选择一天";
+    }
+    if (
+      integerInRange(input.repeatEveryWeeks, 1, MAX_REPEAT_EVERY_WEEKS) === null
+    ) {
+      return "重复间隔必须是 1–4 周";
+    }
+    if (
+      !isISODate(input.repeatEndDate) ||
+      input.repeatEndDate < input.date ||
+      !isWithinWindow(input.repeatEndDate, startDate, endDate)
+    ) {
+      return "请选择当前自然年内的有效重复结束日期";
+    }
+  }
+
   if (
     input.reminderMode !== "none" &&
     integerInRange(
@@ -280,7 +363,10 @@ export function validateActivityInput(
   return null;
 }
 
-export function seriesFromInput(input, { id, createdAt } = {}) {
+export function seriesFromInput(
+  input,
+  { id, createdAt, projectId = null, projectPhaseId = null } = {},
+) {
   const now = new Date().toISOString();
   return normalizeSeries({
     id: id ?? createId(),
@@ -290,13 +376,20 @@ export function seriesFromInput(input, { id, createdAt } = {}) {
     endTime: input.endTime,
     repeatEvery: Number(input.repeatEvery),
     repeatCount: input.repeatCount === null ? null : Number(input.repeatCount),
+    repeatMode: input.repeatMode === "weekly" ? "weekly" : "days",
+    weeklyDays: normalizeWeeklyDays(input.weeklyDays),
+    repeatEveryWeeks: Number(input.repeatEveryWeeks ?? 1),
+    repeatEndDate: input.repeatEndDate ?? null,
     notes: input.notes,
     categoryId: input.categoryId ?? null,
+    projectId: input.projectId ?? projectId,
+    projectPhaseId: input.projectPhaseId ?? projectPhaseId,
     year: Number(input.date?.slice(0, 4)) || null,
     reminderMode: input.reminderMode,
     reminderMinutesBefore:
       input.reminderMinutesBefore ?? DEFAULT_REMINDER_MINUTES,
     occurrenceOverrides: [],
+    skippedOccurrences: [],
     pauses: [],
     endBefore: null,
     createdAt: createdAt ?? now,
@@ -305,18 +398,52 @@ export function seriesFromInput(input, { id, createdAt } = {}) {
 }
 
 function isNominalOccurrenceDate(series, occurrenceDate) {
-  if (!isISODate(occurrenceDate) || occurrenceDate < series.date) {
-    return false;
-  }
-  if (occurrenceDate > `${series.date.slice(0, 4)}-12-31`) {
-    return false;
-  }
-  if (series.endBefore && occurrenceDate >= series.endBefore) {
-    return false;
-  }
+  return nominalOccurrenceDates(series, occurrenceDate).includes(occurrenceDate);
+}
 
-  const rawIndex = diffCalendarDays(series.date, occurrenceDate);
-  return rawIndex % series.repeatEvery === 0;
+function nominalOccurrenceDates(series, endDate) {
+  const dates = [];
+  const yearEnd =
+    `${series.date.slice(0, 4)}-12-31`;
+  const visibleEnd = [
+    yearEnd,
+    series.repeatEndDate ?? yearEnd,
+    series.endBefore
+      ? addDays(series.endBefore, -1)
+      : yearEnd,
+    isISODate(endDate) && endDate < yearEnd ? endDate : yearEnd,
+  ].sort()[0];
+  if (visibleEnd < series.date) return dates;
+  if (series.repeatMode !== "weekly") {
+    for (
+      let candidate = series.date;
+      candidate <= visibleEnd;
+      candidate = addDays(candidate, series.repeatEvery)
+    ) {
+      dates.push(candidate);
+    }
+    return dates;
+  }
+  const anchorWeek = addDays(
+    series.date,
+    -mondayBasedWeekday(series.date),
+  );
+  for (
+    let candidate = series.date;
+    candidate <= visibleEnd;
+    candidate = addDays(candidate, 1)
+  ) {
+    const weekDiff = Math.floor(
+      diffCalendarDays(anchorWeek, candidate) / 7,
+    );
+    if (
+      weekDiff % series.repeatEveryWeeks === 0 &&
+      series.weeklyDays.includes(mondayBasedWeekday(candidate))
+    ) {
+      dates.push(candidate);
+    }
+  }
+  return dates;
 }
 
 export function isDatePaused(series, date) {
@@ -336,9 +463,8 @@ export function getOccurrenceIndex(series, occurrenceDate) {
     return null;
   }
 
-  let candidate = series.date;
   let activeIndex = 0;
-  while (candidate <= occurrenceDate) {
+  for (const candidate of nominalOccurrenceDates(series, occurrenceDate)) {
     if (!isDatePaused(series, candidate)) {
       if (series.repeatCount !== null && activeIndex >= series.repeatCount) {
         return null;
@@ -348,7 +474,6 @@ export function getOccurrenceIndex(series, occurrenceDate) {
       }
       activeIndex += 1;
     }
-    candidate = addDays(candidate, series.repeatEvery);
   }
 
   return null;
@@ -391,6 +516,14 @@ function effectiveSeriesForOccurrence(series, candidate) {
   };
 }
 
+export function isOccurrenceSkipped(series, occurrenceDate) {
+  return Boolean(
+    series?.skippedOccurrences?.some(
+      (item) => item.occurrenceDate === occurrenceDate,
+    ),
+  );
+}
+
 export function occurrencesBetween(events, startDate, endDate) {
   const occurrences = [];
   if (!isISODate(startDate) || !isISODate(endDate) || startDate > endDate) {
@@ -416,17 +549,16 @@ export function occurrencesBetween(events, startDate, endDate) {
       continue;
     }
 
-    let candidate = series.date;
     let activeIndex = 0;
-    while (candidate <= visibleEnd) {
-      if (series.endBefore && candidate >= series.endBefore) {
-        break;
-      }
+    for (const candidate of nominalOccurrenceDates(series, visibleEnd)) {
       if (series.repeatCount !== null && activeIndex >= series.repeatCount) {
         break;
       }
       if (isDatePaused(series, candidate)) {
-        candidate = addDays(candidate, series.repeatEvery);
+        continue;
+      }
+      if (isOccurrenceSkipped(series, candidate)) {
+        activeIndex += 1;
         continue;
       }
 
@@ -451,7 +583,6 @@ export function occurrencesBetween(events, startDate, endDate) {
       }
 
       activeIndex += 1;
-      candidate = addDays(candidate, series.repeatEvery);
     }
   }
 
@@ -712,6 +843,11 @@ export function splitSeriesForEdit(
       target.occurrenceOverrides,
       occurrenceDate,
     );
+    replacement.skippedOccurrences = target.skippedOccurrences.filter(
+      (item) =>
+        item.occurrenceDate > occurrenceDate &&
+        getOccurrenceIndex(replacement, item.occurrenceDate) !== null,
+    );
     replacement.pauses = target.pauses.filter(
       (pause) => pause.startDate > occurrenceDate,
     );
@@ -724,6 +860,9 @@ export function splitSeriesForEdit(
     occurrenceOverrides: target.occurrenceOverrides.filter(
       (override) => override.occurrenceDate < occurrenceDate,
     ),
+    skippedOccurrences: target.skippedOccurrences.filter(
+      (item) => item.occurrenceDate < occurrenceDate,
+    ),
     pauses: target.pauses.filter((pause) => pause.startDate < occurrenceDate),
     updatedAt: new Date().toISOString(),
   };
@@ -732,6 +871,11 @@ export function splitSeriesForEdit(
     replacement,
     target.occurrenceOverrides,
     occurrenceDate,
+  );
+  replacement.skippedOccurrences = target.skippedOccurrences.filter(
+    (item) =>
+      item.occurrenceDate > occurrenceDate &&
+      getOccurrenceIndex(replacement, item.occurrenceDate) !== null,
   );
   replacement.pauses = target.pauses.filter(
     (pause) => pause.startDate > occurrenceDate,
@@ -743,6 +887,223 @@ export function splitSeriesForEdit(
     }
     return [original, replacement];
   });
+}
+
+export function replaceWholeSeries(events, seriesId, nextInput) {
+  const target = events.find((event) => event.id === seriesId);
+  if (!target) {
+    throw new Error("找不到活动");
+  }
+  const replacement = seriesFromInput(
+    { ...nextInput, projectId: target.projectId ?? null },
+    { id: target.id, createdAt: target.createdAt },
+  );
+  if (!replacement) {
+    throw new Error("活动内容不完整");
+  }
+  replacement.occurrenceOverrides = target.occurrenceOverrides.filter(
+    (override) =>
+      getOccurrenceIndex(replacement, override.occurrenceDate) !== null,
+  );
+  replacement.skippedOccurrences = normalizeSkippedOccurrences(
+    target.skippedOccurrences,
+  ).filter(
+    (item) =>
+      getOccurrenceIndex(replacement, item.occurrenceDate) !== null,
+  );
+  replacement.pauses = normalizePauses(target.pauses);
+  return events.map((event) =>
+    event.id === target.id ? replacement : event,
+  );
+}
+
+export function skipOccurrence(events, seriesId, occurrenceDate, now = new Date()) {
+  const target = events.find((event) => event.id === seriesId);
+  if (!target || getOccurrenceIndex(target, occurrenceDate) === null) {
+    throw new Error("所选日期不是该活动的一次安排");
+  }
+  return events.map((event) =>
+    event.id === seriesId
+      ? {
+          ...event,
+          skippedOccurrences: normalizeSkippedOccurrences([
+            ...event.skippedOccurrences,
+            { occurrenceDate, skippedAt: now.toISOString() },
+          ]),
+          updatedAt: now.toISOString(),
+        }
+      : event,
+  );
+}
+
+export function restoreSkippedOccurrence(
+  events,
+  seriesId,
+  occurrenceDate,
+) {
+  return events.map((event) =>
+    event.id === seriesId
+      ? {
+          ...event,
+          skippedOccurrences: event.skippedOccurrences.filter(
+            (item) => item.occurrenceDate !== occurrenceDate,
+          ),
+          updatedAt: new Date().toISOString(),
+        }
+      : event,
+  );
+}
+
+export function completedScheduleOccurrencesBetween(
+  events,
+  startDate,
+  endDate,
+  now = new Date(),
+) {
+  const effectiveNow = now.getTime();
+  return events.flatMap((series) =>
+    occurrencesBetween(
+      [series.archivedAt ? { ...series, archivedAt: null } : series],
+      startDate,
+      endDate,
+    ).filter((occurrence) => {
+      const date = parseISODate(occurrence.date);
+      const minutes = timeToMinutes(occurrence.series.endTime);
+      if (!date || minutes === null) {
+        return false;
+      }
+      const end = new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+        Math.floor(minutes / 60),
+        minutes % 60,
+      );
+      const archivedAt = series.archivedAt
+        ? Date.parse(series.archivedAt)
+        : Number.POSITIVE_INFINITY;
+      return end.getTime() <= Math.min(effectiveNow, archivedAt);
+    }),
+  );
+}
+
+function occurrenceMap(events, year) {
+  const map = new Map();
+  for (const occurrence of occurrencesBetween(
+    events,
+    `${year}-01-01`,
+    `${year}-12-31`,
+  )) {
+    map.set(
+      `${occurrence.originalSeries.id}:${occurrence.originalDate}`,
+      occurrence,
+    );
+  }
+  return map;
+}
+
+function occurrenceSignature(occurrence) {
+  if (!occurrence) {
+    return "";
+  }
+  return [
+    occurrence.date,
+    occurrence.series.title,
+    occurrence.series.startTime,
+    occurrence.series.endTime,
+    occurrence.series.reminderMode,
+    occurrence.series.reminderMinutesBefore,
+  ].join("|");
+}
+
+export function previewScheduleEdit(
+  events,
+  seriesId,
+  occurrenceDate,
+  nextInput,
+  scope,
+) {
+  const target = events.find((event) => event.id === seriesId);
+  if (!target || getOccurrenceIndex(target, occurrenceDate) === null) {
+    throw new Error("所选日期不是该活动的一次安排");
+  }
+  if (!["single", "future", "series"].includes(scope)) {
+    throw new Error("编辑范围无效");
+  }
+
+  const invalidOverrides =
+    scope === "series"
+      ? target.occurrenceOverrides.filter(
+          (override) =>
+            getOccurrenceIndex(
+              seriesFromInput({ ...nextInput, projectId: target.projectId ?? null }),
+              override.occurrenceDate,
+            ) === null,
+        )
+      : scope === "future"
+        ? unmatchedOverridesForSeriesEdit(target, occurrenceDate, nextInput)
+        : [];
+  const replacementCandidate =
+    scope === "single"
+      ? null
+      : seriesFromInput({ ...nextInput, projectId: target.projectId ?? null });
+  const invalidSkipped =
+    scope === "single"
+      ? []
+      : target.skippedOccurrences.filter(
+          (item) =>
+            (scope === "series" || item.occurrenceDate > occurrenceDate) &&
+            getOccurrenceIndex(replacementCandidate, item.occurrenceDate) ===
+              null,
+        );
+  const nextEvents =
+    scope === "single"
+      ? applyOccurrenceOverride(events, seriesId, occurrenceDate, nextInput)
+      : scope === "future"
+        ? splitSeriesForEdit(events, seriesId, occurrenceDate, nextInput)
+        : replaceWholeSeries(events, seriesId, nextInput);
+  const year = target.year;
+  const before = occurrenceMap(events, year);
+  const after = occurrenceMap(nextEvents, year);
+  const changed = [];
+  for (const [key, occurrence] of after) {
+    if (occurrenceSignature(occurrence) !== occurrenceSignature(before.get(key))) {
+      changed.push({
+        action: before.has(key) ? "updated" : "added",
+        date: occurrence.date,
+        title: occurrence.series.title,
+        startTime: occurrence.series.startTime,
+        endTime: occurrence.series.endTime,
+      });
+    }
+  }
+  for (const [key, occurrence] of before) {
+    if (!after.has(key)) {
+      changed.push({
+        action: "removed",
+        date: occurrence.date,
+        title: occurrence.series.title,
+        startTime: occurrence.series.startTime,
+        endTime: occurrence.series.endTime,
+      });
+    }
+  }
+  changed.sort(
+    (left, right) =>
+      left.date.localeCompare(right.date) ||
+      left.action.localeCompare(right.action),
+  );
+  return {
+    nextEvents,
+    changed,
+    invalidOverrides,
+    invalidSkipped,
+    conflict: findConflictWithinRange(
+      nextEvents,
+      `${year}-01-01`,
+      `${year}-12-31`,
+    ),
+  };
 }
 
 export function pauseSeries(events, seriesId, occurrenceDate) {

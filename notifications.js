@@ -495,7 +495,9 @@ function scheduledNotification(item, exact, channelId = null) {
 async function syncScheduledNotificationsInternal(
   activities,
   {
+    startDate = todayISO(),
     endDate,
+    now = new Date(),
     reviewReminder = DEFAULT_REVIEW_REMINDER,
     migrationReminder = { enabled: false },
     focusCompletion = null,
@@ -535,7 +537,8 @@ async function syncScheduledNotificationsInternal(
   await createChannels(plugin);
   const channelState = await getReminderChannelState();
   const plan = buildReminderPlan(activities, {
-    startDate: todayISO(),
+    startDate,
+    now,
     endDate:
       endDate ??
       getScheduleWindow(todayISO()).endDate,

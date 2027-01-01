@@ -183,6 +183,14 @@ export function normalizeFocusFlow(raw, projects) {
     id: typeof raw.id === "string" && raw.id ? raw.id : createId(),
     title,
     notes: cleanText(raw.notes),
+    projectId:
+      typeof raw.projectId === "string" && raw.projectId
+        ? raw.projectId
+        : null,
+    projectPhaseId:
+      typeof raw.projectPhaseId === "string" && raw.projectPhaseId
+        ? raw.projectPhaseId
+        : null,
     steps,
     createdAt: validTimestamp(raw.createdAt, now),
     updatedAt: validTimestamp(raw.updatedAt, now),
@@ -416,6 +424,7 @@ export function createFocusRun({
   project = null,
   flow = null,
   projects,
+  longProjectId = null,
   now = new Date(),
 }) {
   const projectMap = new Map(
@@ -448,6 +457,7 @@ export function createFocusRun({
     version: 1,
     continuityVersion: 2,
     id: createId(),
+    flowId: flow?.id ?? null,
     title: flow?.title ?? project?.title ?? "专注",
     steps,
     stepIndex: 0,
@@ -456,6 +466,16 @@ export function createFocusRun({
     status: "running",
     wallpaperId: null,
     quoteId: null,
+    projectId:
+      longProjectId ??
+      flow?.projectId ??
+      null,
+    projectPhaseId:
+      flow?.projectId
+        ? flow.projectPhaseId ?? null
+        : null,
+    projectFocusSeconds: 0,
+    projectLastSettlementAt: timestamp,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -621,6 +641,10 @@ export function normalizeFocusSession(raw) {
     id:
       typeof raw.id === "string" && raw.id ? raw.id : createId(),
     title: cleanText(raw.title, 40) || "专注",
+    flowId:
+      typeof raw.flowId === "string" && raw.flowId
+        ? raw.flowId
+        : null,
     steps,
     stepIndex,
     stepElapsedSeconds: Math.min(
@@ -638,6 +662,20 @@ export function normalizeFocusSession(raw) {
       typeof raw.wallpaperId === "string" ? raw.wallpaperId : null,
     quoteId:
       typeof raw.quoteId === "string" ? raw.quoteId : null,
+    projectId:
+      typeof raw.projectId === "string" && raw.projectId
+        ? raw.projectId
+        : null,
+    projectPhaseId:
+      typeof raw.projectPhaseId === "string" && raw.projectPhaseId
+        ? raw.projectPhaseId
+        : null,
+    projectFocusSeconds: nonNegativeInteger(raw.projectFocusSeconds),
+    projectLastSettlementAt:
+      typeof raw.projectLastSettlementAt === "string" &&
+      !Number.isNaN(Date.parse(raw.projectLastSettlementAt))
+        ? raw.projectLastSettlementAt
+        : createdAt,
     createdAt,
     updatedAt: validTimestamp(raw.updatedAt, createdAt),
   };

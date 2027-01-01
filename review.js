@@ -13,6 +13,7 @@ import {
   isDatePausedForCheckin,
 } from "./activities.js";
 import { occurrencesOnDate } from "./schedule.js";
+import { normalizeProjectState } from "./projects.js";
 
 export const REVIEW_TEXT_MAX = 1000;
 export const DEFAULT_REVIEW_REMINDER = Object.freeze({
@@ -38,7 +39,12 @@ function cleanSnapshotItem(raw, fields) {
 function normalizeSnapshot(raw) {
   const schedules = (Array.isArray(raw?.schedules) ? raw.schedules : [])
     .map((item) =>
-      cleanSnapshotItem(item, ["title", "startTime", "endTime"]),
+      cleanSnapshotItem(item, [
+        "title",
+        "startTime",
+        "endTime",
+        "projectName",
+      ]),
     )
     .filter((item) => item.title);
   const todos = (Array.isArray(raw?.todos) ? raw.todos : [])
@@ -46,6 +52,7 @@ function normalizeSnapshot(raw) {
       const normalized = cleanSnapshotItem(item, [
         "title",
         "deadlineTime",
+        "projectName",
         "status",
       ]);
       if (!["completed", "pending", "archived"].includes(normalized.status)) {
@@ -57,6 +64,10 @@ function normalizeSnapshot(raw) {
   const checkins = (Array.isArray(raw?.checkins) ? raw.checkins : [])
     .map((item) => ({
       title: typeof item?.title === "string" ? item.title.slice(0, 200) : "",
+      projectName:
+        typeof item?.projectName === "string"
+          ? item.projectName.slice(0, 200)
+          : "",
       checked: item?.checked === true,
     }))
     .filter((item) => item.title);
@@ -133,11 +144,15 @@ export function hasReviewContent(entry) {
   );
 }
 
-export function buildReviewActivitySnapshot(events, date) {
+export function buildReviewActivitySnapshot(events, date, projects = []) {
+  const projectNames = new Map(projects.map((project) => [project.id, project.title]));
+  const projectName = (activity) =>
+    projectNames.get(activity?.projectId) ?? "";
   const schedules = occurrencesOnDate(events, date).map((occurrence) => ({
     title: occurrence.series.title,
     startTime: occurrence.series.startTime,
     endTime: occurrence.series.endTime,
+    projectName: projectName(occurrence.originalSeries),
   }));
   const todos = events
     .filter(
@@ -147,6 +162,7 @@ export function buildReviewActivitySnapshot(events, date) {
     .map((activity) => ({
       title: activity.title,
       deadlineTime: activity.deadlineTime,
+      projectName: projectName(activity),
       status: activity.completedAt
         ? "completed"
         : activity.archivedAt
@@ -172,6 +188,7 @@ export function buildReviewActivitySnapshot(events, date) {
     .map((activity) => ({
       title: activity.title,
       checked: activity.checkInDates.includes(date),
+      projectName: projectName(activity),
     }))
     .sort(
       (left, right) =>
@@ -265,7 +282,17 @@ function appendReportSection(lines, heading, value) {
 
 export function buildReviewMarkdown(
   entries,
-  { year, startDate, endDate, title } = {},
+  {
+    year,
+    startDate,
+    endDate,
+    title,
+    projects = [],
+    projectUpdates = [],
+    projectPhases = [],
+    projectMilestones = [],
+    projectFocusRuns = [],
+  } = {},
 ) {
   const selected = normalizeReviewEntries(entries)
     .filter(hasReviewContent)
@@ -325,5 +352,221 @@ export function buildReviewMarkdown(
     appendReportSection(lines, "### 灵感", entry.inspiration);
   }
 
+  const projectState = normalizeProjectState({
+    projects,
+    projectUpdates,
+    projectPhases,
+    projectMilestones,
+    projectFocusRuns,
+  });
+  const projectNames = new Map(
+    projectState.projects.map((project) => [project.id, project.title]),
+  );
+  const updates = projectState.projectUpdates
+    .filter(
+      (item) =>
+        (!startDate || item.date >= startDate) &&
+        (!endDate || item.date <= endDate),
+    )
+    .sort((left, right) => left.date.localeCompare(right.date));
+  if (updates.length > 0) {
+    lines.push("# 长期项目进展", "");
+    for (const item of updates) {
+      const name = projectNames.get(item.projectId) ?? "长期项目";
+      lines.push(
+        `## ${formatDayTitle(item.date)} · ${name}${item.title ? ` · ${item.title}` : ""}`,
+        "",
+        [
+          item.summary,
+          item.reflection ? `感想：${item.reflection}` : "",
+          item.nextSteps ? `下一阶段：${item.nextSteps}` : "",
+        ].filter(Boolean).join("\n\n"),
+        "",
+      );
+    }
+  }
+
   return `${lines.join("\n").trim()}\n`;
+}
+
+function snapshotSummary(entry) {
+  const snapshot = normalizeSnapshot(entry.activitySnapshot);
+  const lines = [];
+  for (const item of snapshot.schedules) {
+    lines.push(`定期 ${item.startTime}–${item.endTime} ${item.title}`);
+  }
+  for (const item of snapshot.todos) {
+    lines.push(
+      `待办 ${item.status === "completed" ? "已完成" : "未完成"} ${item.title}`,
+    );
+  }
+  for (const item of snapshot.checkins) {
+    lines.push(`打卡 ${item.checked ? "已完成" : "未完成"} ${item.title}`);
+  }
+  return lines.join("\n");
+}
+
+export function buildReviewWorkbook(
+  entries,
+  {
+    year,
+    startDate,
+    endDate,
+    title,
+    projects = [],
+    projectUpdates = [],
+    projectPhases = [],
+    projectMilestones = [],
+    projectFocusRuns = [],
+  } = {},
+) {
+  const selected = normalizeReviewEntries(entries)
+    .filter(hasReviewContent)
+    .filter(
+      (entry) =>
+        year === undefined ||
+        Number(entry.date.slice(0, 4)) === Number(year),
+    )
+    .filter(
+      (entry) =>
+        (!startDate || entry.date >= startDate) &&
+        (!endDate || entry.date <= endDate),
+    );
+  const projectState = normalizeProjectState({
+    projects,
+    projectUpdates,
+    projectPhases,
+    projectMilestones,
+    projectFocusRuns,
+  });
+  const projectNames = new Map(
+    projectState.projects.map((project) => [project.id, project.title]),
+  );
+  const updates = projectState.projectUpdates.filter(
+    (item) =>
+      (!startDate || item.date >= startDate) &&
+      (!endDate || item.date <= endDate),
+  );
+  const detailRows = [];
+  let checked = 0;
+  for (const entry of selected) {
+    const snapshot = normalizeSnapshot(entry.activitySnapshot);
+    for (const item of snapshot.schedules) {
+      detailRows.push([
+        entry.date,
+        "定期",
+        item.projectName,
+        item.title,
+        `${item.startTime}–${item.endTime}`,
+        "已安排",
+      ]);
+    }
+    for (const item of snapshot.todos) {
+      if (item.status === "completed") checked += 1;
+      detailRows.push([
+        entry.date,
+        "待办",
+        item.projectName,
+        item.title,
+        item.deadlineTime,
+        item.status === "completed"
+          ? "已完成"
+          : item.status === "archived"
+            ? "已归档"
+            : "未完成",
+      ]);
+    }
+    for (const item of snapshot.checkins) {
+      if (item.checked) checked += 1;
+      detailRows.push([
+        entry.date,
+        "打卡",
+        item.projectName,
+        item.title,
+        "",
+        item.checked ? "已完成" : "未完成",
+      ]);
+    }
+  }
+  return {
+    title: title || "Daily Route 回顾",
+    sheets: [
+      {
+        name: "概览",
+        columns: [24, 52],
+        rows: [
+          ["项目", "内容"],
+          ["报告", title || "Daily Route 回顾"],
+          ["日期范围", `${startDate || "不限"} 至 ${endDate || "不限"}`],
+          ["回顾天数", String(selected.length)],
+          ["活动明细数", String(detailRows.length)],
+          ["待办与打卡完成数", String(checked)],
+          ["项目进展数", String(updates.length)],
+        ],
+      },
+      {
+        name: "每日回顾",
+        columns: [14, 38, 38, 38, 48],
+        rows: [
+          ["日期", "今日总结", "感想", "灵感", "活动摘要"],
+          ...selected.map((entry) => [
+            entry.date,
+            entry.summary,
+            entry.reflection,
+            entry.inspiration,
+            snapshotSummary(entry),
+          ]),
+        ],
+      },
+      {
+        name: "活动明细",
+        columns: [14, 12, 24, 32, 18, 16],
+        rows: [
+          ["日期", "类型", "长期项目", "活动", "时间", "状态"],
+          ...detailRows,
+        ],
+      },
+      {
+        name: "项目计划",
+        columns: [24, 30, 14, 18, 42],
+        rows: [
+          ["长期项目", "阶段", "类型", "日期", "内容"],
+          ...projectState.projectPhases.map((phase) => [
+            projectNames.get(phase.projectId) ?? "长期项目",
+            phase.title,
+            "阶段",
+            "",
+            phase.description,
+          ]),
+          ...projectState.projectMilestones.map((item) => [
+            projectNames.get(item.projectId) ?? "长期项目",
+            projectState.projectPhases.find((phase) => phase.id === item.phaseId)?.title ?? "未分阶段",
+            "里程碑",
+            item.targetDate,
+            `${item.completedAt ? "已完成" : "未完成"} · ${item.title}${item.completionCriteria ? ` · ${item.completionCriteria}` : ""}`,
+          ]),
+          ...projectState.projectFocusRuns.map((item) => [
+            projectNames.get(item.projectId) ?? "长期项目",
+            "",
+            "周期专注",
+            item.startedAt.slice(0, 10),
+            `${item.flowTitle} · ${Math.floor(item.focusSeconds / 60)} 分钟 · ${item.completed ? "完成" : item.endedEarly ? "提前结束" : "进行中"}`,
+          ]),
+        ],
+      },
+      {
+        name: "项目进展",
+        columns: [14, 28, 32, 72],
+        rows: [
+          ["日期", "长期项目", "标题", "正文"],
+          ...updates.map((item) => [
+            item.date,
+            projectNames.get(item.projectId) ?? "长期项目",
+            item.title,
+            `${item.summary}${item.reflection ? `\n感想：${item.reflection}` : ""}${item.nextSteps ? `\n下一阶段：${item.nextSteps}` : ""}${item.autoSummary ? `\n自动摘要：${item.autoSummary.scheduleCompleted} 次定期、${item.autoSummary.focusSeconds} 秒专注` : ""}`,
+          ]),
+        ],
+      },
+    ],
+  };
 }

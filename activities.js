@@ -94,6 +94,14 @@ export function normalizeTodo(raw) {
       typeof raw.categoryId === "string" && raw.categoryId
         ? raw.categoryId
         : null,
+    projectId:
+      typeof raw.projectId === "string" && raw.projectId
+        ? raw.projectId
+        : null,
+    projectPhaseId:
+      typeof raw.projectPhaseId === "string" && raw.projectPhaseId
+        ? raw.projectPhaseId
+        : null,
     year: Number(raw.deadlineDate.slice(0, 4)),
     deadlineDate: raw.deadlineDate,
     deadlineTime: raw.deadlineTime,
@@ -130,6 +138,14 @@ export function normalizeCheckin(raw) {
     categoryId:
       typeof raw.categoryId === "string" && raw.categoryId
         ? raw.categoryId
+        : null,
+    projectId:
+      typeof raw.projectId === "string" && raw.projectId
+        ? raw.projectId
+        : null,
+    projectPhaseId:
+      typeof raw.projectPhaseId === "string" && raw.projectPhaseId
+        ? raw.projectPhaseId
         : null,
     year: validYear(raw.year) ?? new Date().getFullYear(),
     checkInDates: normalizeCheckInDates(raw.checkInDates),
@@ -534,7 +550,10 @@ export function validateCheckinInput(input) {
   return null;
 }
 
-export function todoFromInput(input, { id, createdAt, categoryId } = {}) {
+export function todoFromInput(
+  input,
+  { id, createdAt, categoryId, projectId = null, projectPhaseId = null } = {},
+) {
   const now = new Date().toISOString();
   return normalizeTodo({
     id: id ?? createId(),
@@ -545,6 +564,8 @@ export function todoFromInput(input, { id, createdAt, categoryId } = {}) {
     reminderDaysBefore: input.reminderDaysBefore,
     notes: input.notes,
     categoryId,
+    projectId,
+    projectPhaseId,
     createdAt: createdAt ?? now,
     updatedAt: now,
   });
@@ -552,7 +573,7 @@ export function todoFromInput(input, { id, createdAt, categoryId } = {}) {
 
 export function checkinFromInput(
   input,
-  { year, id, createdAt, categoryId } = {},
+  { year, id, createdAt, categoryId, projectId = null, projectPhaseId = null } = {},
 ) {
   const now = new Date().toISOString();
   return normalizeCheckin({
@@ -560,6 +581,8 @@ export function checkinFromInput(
     title: input.title,
     notes: input.notes,
     categoryId,
+    projectId,
+    projectPhaseId,
     year,
     checkInDates: input.checkInDates ?? [],
     pauses: input.pauses ?? [],
@@ -604,6 +627,9 @@ export function cloneActivityForYear(activity, targetYear, overrides = {}) {
       {
         year: targetYear,
         categoryId: overrides.categoryId ?? activity.categoryId,
+        projectId: overrides.projectId ?? activity.projectId,
+        projectPhaseId:
+          overrides.projectPhaseId ?? activity.projectPhaseId ?? null,
       },
     );
   }
@@ -618,6 +644,12 @@ export function cloneActivityForYear(activity, targetYear, overrides = {}) {
     id: createId(),
     year: targetYear,
     date: nextDate,
+    repeatEndDate: activity.repeatEndDate
+      ? dateInYear(
+          overrides.repeatEndDate ?? activity.repeatEndDate,
+          targetYear,
+        )
+      : null,
     occurrenceOverrides: [],
     pauses: [],
     endBefore: null,
@@ -626,6 +658,9 @@ export function cloneActivityForYear(activity, targetYear, overrides = {}) {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     categoryId: overrides.categoryId ?? activity.categoryId,
+    projectId: overrides.projectId ?? activity.projectId,
+    projectPhaseId:
+      overrides.projectPhaseId ?? activity.projectPhaseId ?? null,
   });
 }
 

@@ -17,6 +17,7 @@ function normalizeDraft(kind, raw) {
     kind,
     title: text(raw.title, 80),
     categoryId: text(raw.categoryId, 100),
+    projectId: text(raw.projectId, 100),
     date: text(raw.date, 10),
     startTime: text(raw.startTime, 5),
     endTime: text(raw.endTime, 5),
@@ -24,6 +25,10 @@ function normalizeDraft(kind, raw) {
       raw.repeatMode === "infinite" ? "infinite" : "limited",
     repeatEvery: text(raw.repeatEvery, 3),
     repeatCount: text(raw.repeatCount, 3),
+    scheduleRepeatType: raw.scheduleRepeatType === "weekly" ? "weekly" : "days",
+    weeklyDays: Array.isArray(raw.weeklyDays) ? raw.weeklyDays : [],
+    repeatEveryWeeks: text(raw.repeatEveryWeeks, 2),
+    repeatEndDate: text(raw.repeatEndDate, 10),
     reminderMode: ["none", "notification", "alarm"].includes(
       raw.reminderMode,
     )

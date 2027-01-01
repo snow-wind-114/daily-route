@@ -45,3 +45,40 @@ export async function shareNativeTextFile(
 export function shareNativeBackup(filename, contents) {
   return shareNativeTextFile(filename, contents);
 }
+
+export async function shareNativeBinaryFile(
+  filename,
+  bytes,
+  {
+    title = "Daily Route 回顾",
+    text = "Daily Route 回顾",
+    dialogTitle = "导出回顾",
+  } = {},
+) {
+  const filesystem = getPlugin("Filesystem");
+  const share = getPlugin("Share");
+  if (!filesystem || !share) {
+    return false;
+  }
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  await filesystem.writeFile({
+    path: filename,
+    data: btoa(binary),
+    directory: "CACHE",
+    encoding: "base64",
+  });
+  const result = await filesystem.getUri({
+    path: filename,
+    directory: "CACHE",
+  });
+  await share.share({
+    title,
+    text,
+    files: [result.uri],
+    dialogTitle,
+  });
+  return true;
+}

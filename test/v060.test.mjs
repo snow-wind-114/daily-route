@@ -91,11 +91,11 @@ test("v5 native storage migrates to v6 and clears categories", async () => {
   );
   const migrated = migrateNativeState(storage);
   assert.equal(migrated.status, "ok");
-  assert.equal(migrated.state.version, 6);
+  assert.equal(migrated.state.version, 9);
   assert.deepEqual(migrated.state.categories, []);
   assert.equal(migrated.state.events[0].categoryId, null);
   assert.deepEqual(migrated.state.focusProjects, []);
-  assert.equal(JSON.parse(storage.getItem(NATIVE_STORAGE_KEY)).version, 6);
+  assert.equal(JSON.parse(storage.getItem(NATIVE_STORAGE_KEY)).version, 9);
 });
 
 test("v6 backup keeps global categories and focus data but omits secrets and images", () => {
@@ -135,7 +135,7 @@ test("v6 backup keeps global categories and focus data but omits secrets and ima
     now: new Date("2026-11-23T00:00:00.000Z"),
   });
   const parsed = parseBackup(JSON.stringify(backup));
-  assert.equal(parsed.version, 6);
+  assert.equal(parsed.version, 9);
   assert.equal(parsed.categories[0].name, "考研");
   assert.equal(parsed.focusProjects.length, 2);
   assert.equal(parsed.focusFlows.length, 1);
